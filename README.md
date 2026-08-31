@@ -1,0 +1,342 @@
+# llmmesh
+
+**A decentralized, peer-to-peer AI cluster router with an OpenAI-compatible API.**
+
+llmmesh turns a loose collection of individual machines — each running local LLM
+inference — into a single logical OpenAI endpoint. There is no central
+coordinator and no control plane: every machine is a *symmetric peer*. Peers
+advertise their own GPU and model state, learn about each other dynamically, and
+cooperatively route each request to whichever node can best answer it. If a
+peer is busy or unreachable, the request fails over to the next healthy peer,
+and finally to a cloud provider.
+
+Point any OpenAI-compatible client at one node and it can transparently use the
+compute of the whole mesh.
+
+---
+
+## Why
+
+- **Pool scattered GPUs.** Model farms that would otherwise sit idle behind a
+  single app now form one shared, routable cluster.
+- **OpenAI-compatible.** Works with the SDKs, libraries, and tools you already
+  use. Drop `llmmesh` into an existing `base_url` slot.
+- **Local-first & private.** Your prompts stay on your own hardware until you
+  explicitly delegate to a peer or to the cloud.
+- **Resilient.** Advertised peers are continuously health-checked; routing
+  fails over among peers, then to cloud, so a single stale node never breaks a
+  request.
+
+---
+
+## Quickstart
+
+Requires Python 3.10+ and a local [Ollama](https://ollama.com) instance on each
+node that will serve inference.
+
+```bash
+# 1. Install the package (editable, from the repo root)
+git clone https://github.com/llmmesh/llmmesh.git
+cd llmmesh
+pip install -e .
+
+# 2. Create your node config
+cp examples/config.example.yaml config.yaml
+# edit config.yaml — set at least `self.node_id` (or leave blank to auto-generate),
+# `self.cluster_key`, and any seed `peers`
+
+# 3. Start the gateway (the router / OpenAI endpoint) on this node
+llmmesh serve
+
+# 4. On EVERY node that should join the mesh, run the agent (announce + metrics daemon)
+llmmesh agent
+```
+
+`llmmesh serve` binds the OpenAI-compatible gateway on `127.0.0.1:4000` by
+default. `llmmesh agent` starts the per-node announce/metrics daemon on
+`127.0.0.1:9888`. Running the agent on a second machine is enough to make it a
+discoverable peer (see [The peer model](#the-peer-model)).
+
+### CLI reference
+
+| Command | Purpose |
+|---------|---------|
+| `llmmesh serve` | Run the router/gateway on this node |
+| `llmmesh agent` | Run the per-node announce/metrics daemon on this node |
+| `llmmesh peers` | List peers the gateway currently knows about |
+| `llmmesh models` | List models available across the mesh |
+
+---
+
+## The peer model
+
+Every node is identical in role — there is no designated "hub". A node runs two
+processes:
+
+1. **The gateway** (`llmmesh serve`, port `:4000`) — exposes the OpenAI API,
+   classifies requests, builds a routing plan, dispatches to a target, and
+   handles failover.
+2. **The node agent** (`llmmesh agent`, port `:9888`) — a per-node announce and
+   metrics daemon that reports the node's identity, GPU state, and available
+   models to the mesh, and answers peer health queries.
+
+A request flows through the gateway like this:
+
+1. **Classify** — the prompt is mapped to a task type (`simple`, `coding`,
+   `code_debug`, `reasoning`, `agent`, or `general`) by deterministic
+   keyword/scoring heuristics (optionally augmented with a model pass).
+2. **Pick a target pool** — the task type selects which nodes/models should
+   handle it (e.g. a small local model for a trivial request, a reasoning model
+   for a math proof).
+3. **Dispatch** — the gateway calls itself or a peer over HTTP.
+4. **Failover** — if a target is down or saturated, the request moves to the
+   next candidate, then to a cloud provider in the configured `cloud.order`.
+
+Two safety properties matter for streaming: a stream is only switched *before*
+the first chunk is emitted. Once the gateway has sent the client its first
+token, it is committed to that source — a client cannot rewind a partial SSE
+stream, so mid-stream failover is deliberately avoided.
+
+---
+
+## Single-node example
+
+The simplest mesh is one node talking to its own local Ollama. `config.yaml`:
+
+```yaml
+gateway:
+  bind_host: 127.0.0.1
+  port: 4000
+  api_key: ""            # required for any non-loopback bind
+  cors_origins: ["*"]    # default is wildcard; restrict to your clients' origins
+  extra_system_prompt: ""
+
+self:
+  node_id: ""             # leave blank -> a UUID is generated and persisted once
+  name: node-a
+  address: 127.0.0.1      # host others reach this node on (use your Tailscale IP here)
+  gateway_port: 4000
+  ollama_port: 11434
+  metrics_port: 9888
+  cluster_key: change-me
+  models:
+    default: qwen3.5:9b
+    simple:  qwen3.5:4b
+    reasoning: deepseek-r1:14b
+
+peers: []                 # single node: nothing to advertise yet
+
+routing:
+  classify_with_model: false
+  max_attempts: 3
+  max_hops: 4
+  timeout_s: 30
+
+classify:
+  locale: en
+  keyword_file: ""
+```
+
+Then talk to it exactly as you would to OpenAI:
+
+```bash
+llmmesh serve
+llmmesh agent
+```
+
+```bash
+curl http://127.0.0.1:4000/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "auto",
+    "messages": [{"role": "user", "content": "Explain what a mesh network is."}]
+  }'
+```
+
+`model: "auto"` (the default) lets llmmesh pick the model. Request with
+`stream: true` to get an SSE stream of `chat.completion.chunk` objects,
+identical in shape to OpenAI's.
+
+---
+
+## Two-peer example
+
+Add a second machine that also runs Ollama and `llmmesh agent` — here it is
+`node-b` — and give each node a `peers` entry describing the other. Node A's
+`config.yaml`:
+
+```yaml
+self:
+  node_id: node-a
+  name: node-a
+  address: <node-a-host>        # how node-b reaches node-a (Tailscale/host)
+  gateway_port: 4000
+  ollama_port: 11434
+  metrics_port: 9888
+  cluster_key: shared-mesh-secret
+  models:
+    default: qwen3.5:9b
+    reasoning: deepseek-r1:14b
+  gpu:
+    enabled: true
+    util_high: 85
+    util_low: 60
+    free_vram_low_pct: 6
+    free_vram_high_pct: 10
+
+peers:
+  - node_id: node-b
+    name: node-b
+    address: <node-b-host>      # hostname or IP reachable from node-a
+    gateway_port: 4000
+    ollama_port: 11434
+    metrics_port: 9888
+    cluster_key: shared-mesh-secret
+    models:
+      default: qwen3.5:9b
+      simple: qwen3.5:4b
+
+discovery:
+  mode: gossip                  # static | gossip | both
+  announce_interval_s: 30
+  peer_ttl_s: 300
+  max_peers: 32
+  broadcast_to: []              # explicit "host:port" targets to announce to
+```
+
+Node B's `config.yaml` is symmetric, with `self.node_id: node-b` and a single
+`peers` entry for `node-a`. With `discovery.mode: gossip`, each node periodically
+pushes its self-report and accepts announces, so the mesh stays populated
+without a controller. Any peer that fails its `peer_ttl_s` window is evicted.
+
+A request for a model normally served by node-b will cross the wire to node-b:
+
+```bash
+curl http://node-a:4000/v1/chat/completions \
+  -d '{"model": "auto", "messages": [{"role": "user", "content": "Write a quicksort in Rust."}]}'
+```
+
+If node-b is down or its GPU is busy, the gateway falls back to the rest of the
+plan — including cloud, if `cloud.enabled: true`.
+
+---
+
+## Endpoints
+
+### Gateway (`llmmesh serve`, default `:4000`)
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `POST` | `/v1/chat/completions` | OpenAI-compatible chat completions (streaming and non-streaming) |
+| `POST` | `/v1/completions` | OpenAI-compatible legacy completions |
+| `GET`  | `/v1/models` | Models available across the mesh |
+| `GET`  | `/health` | Gateway liveness probe |
+| `GET`  | `/status` | Gateway, peer, and routing health overview |
+| `GET`  | `/v1/peers` | Peers currently known to this gateway |
+| `POST` | `/v1/announce` | Ingest a peer self-report |
+
+### Node agent (`llmmesh agent`, default `:9888`)
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET`  | `/metrics` | Versioned per-node metrics (GPU util/VRAM, load, models) |
+| `GET`  | `/health` | Node agent liveness probe |
+| `POST` | `/v1/announce` | Peer self-report; returns `202 Accepted` |
+| `GET`  | `/v1/peers` | Peers this node is connected to |
+
+Errors are returned as OpenAI-style envelopes with standard status codes —
+`401` for a bad/absent `api_key`, `404` when a requested model is unknown,
+`502` for a backend failure, and `503` when no target in the plan could
+complete the request.
+
+---
+
+## Non-standard fields
+
+llmmesh stays wire-compatible with OpenAI, and adds a few optional fields to
+the request/response payloads.
+
+**Request — `ChatCompletionRequest`:**
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| `task` | `string` | Override classification entirely. One of `simple`, `coding`, `code_debug`, `reasoning`, `agent`, `general`. Skips the heuristic classifier. |
+| `prefer` | `string` | Explicitly target a node or model, e.g. a node id, `"primary"`, `"backup"`, a model-size tag like `"9b"`, or a specific model name. Bypasses routing heuristics. |
+
+Response fields from reasoning backends also remain visible:
+
+- `reasoning_content` — when the serving model emits a reasoning trace, it is
+  carried on the returned `message` (and on the first `delta` of a stream) so
+  clients can surface or discard it as they wish.
+
+Both `task` and `prefer` are convenient for a "4th router" that drives llmmesh
+from its own logic rather than relying on the built-in heuristics; leave them
+unset to use the automatic classifier and router.
+
+---
+
+## How to add a peer
+
+There are two ways to bring a node into the mesh:
+
+1. **Explicit `peers[]` entry.** Add a block to the node's `config.yaml`:
+
+   ```yaml
+   peers:
+     - node_id: node-c
+       address: <node-c-host>
+       gateway_port: 4000
+       ollama_port: 11434
+       metrics_port: 9888
+       role: primary            # optional
+       cluster_key: shared-mesh-secret
+   ```
+
+   Then run `llmmesh serve` and `llmmesh agent` on the new node. The new node
+   must use the same `cluster_key` so its announce/peers calls authenticate.
+
+2. **Discovery.** Set `discovery.mode: announce` and `broadcast_to` to the
+   addresses of existing peers (or rely on the announce fan-out from a seed
+   node). Nodes self-report every `announce_interval_s`, and each node tracks
+   peers for `peer_ttl_s` before considering them stale.
+
+   `nodes()` in the config provides optional human-friendly aliases for peers
+   and lets you override a peer's `role` without changing the peer's own config.
+
+Verify the mesh is populated with `llmmesh peers` on any node.
+
+---
+
+## Configuration & security
+
+- **`api_key`** is **required** in `gateway` for any `bind_host` other than
+  `127.0.0.1`/`::1`. The default bind is loopback, where an empty key is fine.
+- **`cluster_key`** in `peer` and in every `peers[]` entry authenticates the
+  announce/peers interchange; mismatched keys are rejected.
+- **Cloud credentials are never stored** in `config.yaml`. Each cloud provider
+  reads its key from an environment variable named by `provider.api_key_env`
+  (e.g. `ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY`, `KIMI_API_KEY`).
+- Never commit `config.yaml` or any `.env`. The repo ignores both.
+- **Rate limiting is off by default** and, when enabled
+  (`routing.rate_per_minute`), is one bucket *per direct client host*. The
+  router deliberately does **not** trust `X-Forwarded-For` — a header a client
+  can forge — so behind a reverse proxy every client shares one bucket. Put a
+  per-client limiter in front if you need per-user quotas.
+- Request bodies are capped at 8 MiB (`413` beyond that), enforced before any
+  parsing.
+
+All settings are declared in `examples/config.example.yaml` — the only config
+that ships — covering `gateway`, `self`, `peers`, `discovery`, `cloud`,
+`routing`, and `classify`.
+
+---
+
+## Docs
+
+Detailed guides live in [`docs/`](docs/) — architecture, a full configuration
+reference, and multi-node operator guides (discovery tuning, cloud delegation)
+are being written there. This README is the starting point.
+
+## License
+
+MIT — see [LICENSE](LICENSE).

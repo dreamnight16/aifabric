@@ -1,0 +1,107 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "llmmesh"
+version = "0.1.0"
+description = "A decentralized peer-to-peer AI cluster router with an OpenAI-compatible API"
+license = { text = "MIT" }
+authors = [{ name = "llmmesh authors" }]
+keywords = ["llm", "ollama", "router", "p2p", "mesh", "openai", "gateway"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+]
+requires-python = ">=3.10"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "httpx>=0.27",
+    "pyyaml>=6.0",
+    "pydantic>=2.7",
+    "python-dotenv>=1.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",
+    "pytest-asyncio>=0.23",
+    "ruff",
+    "black",
+    "isort",
+    "bandit",
+    "mypy",
+]
+
+[project.scripts]
+llmmesh = "llmmesh.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/llmmesh/llmmesh"
+Repository = "https://github.com/llmmesh/llmmesh"
+
+[tool.hatch.build.targets.wheel]
+packages = ["llmmesh"]
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "llmmesh",
+    "tests",
+    "examples",
+    "docs",
+    "scripts",
+    "pyproject.toml",
+    "LICENSE",
+]
+# The tree is often a flattened snapshot (not a git checkout), so hatchling
+# won't consult .gitignore here — list junk explicitly so it never ships.
+exclude = [
+    "**/__pycache__",
+    "**/*.pyc",
+    ".pytest_cache",
+    ".coverage",
+    ".coverage.*",
+    "**/.llmmesh-state.json",
+    ".env",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+extend-exclude = ["docs"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "C4", "SIM", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S"]
+
+[tool.black]
+target-version = ["py310"]
+line-length = 100
+
+[tool.isort]
+profile = "black"
+line_length = 100
+
+[tool.mypy]
+python_version = "3.10"
+strict = false
+warn_return_any = true
+warn_unused_configs = true
+ignore_missing_imports = true
+# Loose by default; tighten specific modules as the codebase stabilizes.
+plugins = [
+    "pydantic.mypy",
+]

@@ -1,0 +1,12 @@
+# Normalize line endings so commits stay clean across Windows / macOS / Linux.
+# Checked out with LF; stored in the repo as LF regardless of platform.
+* text=auto eol=lf
+
+# Binary / generated — never diff or let git touch these.
+*.pyc binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary

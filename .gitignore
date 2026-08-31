@@ -1,0 +1,37 @@
+# Virtual environments
+.venv/
+
+# Python bytecode / cached artifacts
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Environment / secrets
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+gateway.log
+
+# Per-node local state (advertised identity / state files)
+node_*.local.json
+.llmmesh-state.json
+
+# Local runtime data
+data/
+
+# Packaging / build artifacts
+*.egg-info/
+dist/
+build/
+
+# OS cruft
+.DS_Store
+
+# Active config — never commit local node config
+config.yaml
+.coverage

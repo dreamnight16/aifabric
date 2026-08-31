@@ -1,0 +1,188 @@
+# =============================================================================
+# llmmesh — decentralized peer-to-peer AI cluster router (OpenAI-compatible)
+#
+# This is the ONLY shipped config file and is a GENERIC two-node template.
+# Copy it to your runtime location, fill in the values, and keep it out of
+# version control:
+#
+#   cp examples/config.example.yaml config.yaml
+#
+# Security rules enforced by the code:
+#   - gateway.bind_host other than 127.0.0.1 REQUIRES a non-empty gateway.api_key
+#     (or the LLMMESH_API_KEY env), else the node refuses to boot.
+#   - cluster_key authenticates /announce + /peers between peers. All members of
+#     one mesh must share the same value.
+#   - Cloud provider credentials come from the environment ONLY (api_key_env).
+#     Never put a real key in this file.
+#
+# Field conventions:
+#   <PLACEHOLDER> = value you must replace with your own.
+#   Plain values  = safe generic defaults (loopback, sane timeouts).
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# gateway — the OpenAI-compatible router clients point at (serves /v1/*).
+# -----------------------------------------------------------------------------
+gateway:
+  # 127.0.0.1 is the SAFE default. Bind to 0.0.0.0 or a LAN/Tailscale IP only
+  # after setting a non-empty api_key, otherwise the node will refuse to boot.
+  bind_host: 127.0.0.1
+  port: 4000
+
+  # Shared secret clients present via HTTP Bearer auth. REQUIRED off-loopback.
+  api_key: <GATEWAY_API_KEY>
+  # If api_key is left blank, it falls back to this env var at runtime.
+  api_key_env: LLMMESH_API_KEY
+
+  # Comma-separated (or YAML list). "*" is fine for local tools.
+  cors_origins: "*"
+
+  # Optional prefix appended to every system prompt routed through this node.
+  extra_system_prompt: ""
+
+# -----------------------------------------------------------------------------
+# self — THIS node's identity and capabilities. What it advertises to the mesh
+# and how OTHER nodes reach its services.
+#
+#   node_id        - stable id. If blank, one is generated and persisted to
+#                    .llmmesh-state.json so it survives restarts.
+#   name           - human label (hostname) shown in /v1/peers.
+#   address        - the host/IP others use to reach THIS node (no scheme). Use
+#                    a public IP, a hostname, or a Tailscale/ZeroTier alias —
+#                    never loopback unless testing a single-node mesh.
+#   gateway_port   - the port this node's OpenAI router listens on.
+#   ollama_port    - this node's Ollama inference port.
+#   metrics_port   - this node's telemetry agent port.
+#   cluster_key    - shared group secret for announce/peers. MUST match all peers.
+# -----------------------------------------------------------------------------
+self:
+  # Leave node_id blank (recommended): a UUID is generated once and persisted to
+  # .llmmesh-state.json so it survives restarts. Optionally pin your own.
+  node_id: ""
+  name: node-a
+  address: <YOUR_REACHABLE_HOST>
+  gateway_port: 4000
+  ollama_port: 11434
+  metrics_port: 9888
+  cluster_key: <CLUSTER_SHARED_SECRET>
+  kind: ollama
+
+  # What this node can actually serve. Capacity = a routing capability; the
+  # model named is what a request typed that way lands on.
+  models:
+    default: qwen3.5:9b      # steady general/code work
+    simple:  qwen3.5:4b      # cheap & fast (optional)
+    reasoning: deepseek-r1:14b  # heavy math/proof/bug (optional)
+
+  # When this node's own GPU is saturated it de-ranks itself in favour of an
+  # idle peer. All values are percentages; the two thresholds form a hysteresis
+  # band to avoid flip-flopping at the edge.
+  gpu:
+    enabled: true
+    util_high: 85            # utilization % at/above -> busy
+    util_low: 60             # below this (with VRAM clear) -> not busy
+    free_vram_low_pct: 6     # free VRAM % at/below -> busy
+    free_vram_high_pct: 10   # free VRAM % above (with util low) -> clear
+    probe_interval_s: 5
+
+# -----------------------------------------------------------------------------
+# peers — seed list of OTHER known nodes. The router uses these to bootstrap and
+# discovers the rest via announce. Each entry models that peer's own "self".
+# Add as many as you need.
+# -----------------------------------------------------------------------------
+peers:
+  - node_id: <PEER_1_NODE_ID>
+    name: node-b
+    address: <PEER_1_REACHABLE_HOST>
+    gateway_port: 4000
+    ollama_port: 11434
+    metrics_port: 9888
+    kind: ollama
+    role: compute
+    models:
+      default: qwen3.5:9b
+      simple:  qwen3.5:4b
+    # Per-peer cluster_key override; omit to inherit the mesh-wide value via
+    # announce. Not required for a static bootstrap.
+
+# -----------------------------------------------------------------------------
+# discovery — how nodes find and forget each other.
+# -----------------------------------------------------------------------------
+discovery:
+  # static : only the seeds[] list above (no announce).
+  # gossip : push self-report to seeds + broadcast_to, and accept announces.
+  mode: gossip
+
+  # How often (seconds) this node advertises itself.
+  announce_interval_s: 30
+
+  # How long (seconds) a peer is considered alive without a fresh announce.
+  peer_ttl_s: 300
+
+  # Hard cap on the in-memory peer registry (bounded gossip).
+  max_peers: 32
+
+  # If a peer is only known by address, and this is true, probe its /metrics
+  # instead of assuming it's down.
+  probe_fallback: true
+
+  # Extra "host:port" targets to announce to beyond the seeds[] list (e.g. a
+  # shared broadcast relay). Empty = use only seeds.
+  broadcast_to: []
+
+# -----------------------------------------------------------------------------
+# cloud — optional cloud fallback, tried AFTER local + peer failure.
+# Credentials come from the environment via api_key_env — never hardcoded.
+# -----------------------------------------------------------------------------
+cloud:
+  enabled: false
+  # Order of fallback tiers, matched against provider names below. Empty + a
+  # single provider = that provider is the only cloud option.
+  order: []
+  # Advertise this node's cloud to peers (delegation).
+  delegate: false
+  max_hops: 2
+
+  providers:
+    generic_openai:
+      name: generic_openai
+      kind: openai               # openai-compatible /chat/completions
+      base_url: https://<OPENAI_COMPATIBLE_BASE_URL>/v1
+      model: <OPENAI_COMPATIBLE_MODEL>
+      api_key_env: OPENAI_API_KEY
+
+    anthropic:
+      name: anthropic
+      kind: anthropic            # Anthropic Messages API
+      base_url: https://api.anthropic.com/v1
+      model: claude-sonnet-4-5   # use a model id you have access to
+      api_key_env: ANTHROPIC_API_KEY
+
+    deepseek:
+      name: deepseek
+      kind: openai
+      base_url: https://api.deepseek.com/v1
+      model: deepseek-chat
+      api_key_env: DEEPSEEK_API_KEY
+
+# -----------------------------------------------------------------------------
+# routing — how requests are classified, attempted, and failed over.
+# -----------------------------------------------------------------------------
+routing:
+  # Cap on plan targets tried per request before giving up (0 = unlimited).
+  max_attempts: 0
+  # Maximum delegation depth when forwarding to a peer (not the retry count).
+  max_hops: 2
+  # Use the node's own model to classify instead of fast keywords (slower).
+  classify_with_model: false
+  # Per-client-IP request cap per minute (0 = disabled).
+  rate_per_minute: 0
+
+# -----------------------------------------------------------------------------
+# classify — keyword/rule request classification (used when
+# routing.classify_with_model is false).
+# -----------------------------------------------------------------------------
+classify:
+  locale: zh
+  # Path to optional external keyword overrides. Empty = built-in corpus.
+  keyword_file: ""
