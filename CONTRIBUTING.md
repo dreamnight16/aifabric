@@ -24,7 +24,8 @@ llmmesh/
 │   ├── agent.py          # Per-node telemetry/metrics daemon (`create_agent_app`)
 │   └── cli.py            # `llmmesh` CLI entrypoint (`serve`/`agent`/`peers`/`models`)
 ├── examples/
-│   └── config.example.yaml  # The ONLY shipped config
+│   ├── config.single-node.yaml  # loopback, no auth — quickest to try
+│   └── config.example.yaml      # full two-node template (placeholders)
 └── tests/
 ```
 
@@ -41,10 +42,8 @@ The two processes and their surface:
     - `POST /v1/announce`
 - **Node-agent** (default bind `127.0.0.1:9888`), CLI: `llmmesh agent`
   - Public endpoints:
-    - `GET  /metrics` (versioned JSON)
+    - `GET  /metrics` (per-node telemetry; `cluster_key`-gated)
     - `GET  /health`
-    - `POST /v1/announce` (peer self-report → `202`)
-    - `GET  /v1/peers`
 - **Read-only CLI**: `llmmesh peers`, `llmmesh models`
 
 ---
@@ -74,7 +73,7 @@ pip install -e ".[dev]"
 
 ### Configure
 
-llmmesh reads one YAML config file. Copy the only shipped config before running anything:
+llmmesh reads one YAML config file. Copy a shipped template before running anything:
 
 ```bash
 cp examples/config.example.yaml llmmesh.yaml
@@ -108,12 +107,10 @@ llmmesh models
 
 ## Linting & formatting
 
-llmmesh uses **ruff**, **black**, and **isort**. All three run as pre-commit hooks and in CI.
+llmmesh uses **ruff** and **black** (plus **isort**). All are configured in
+`pyproject.toml` and enforced in CI.
 
 ```bash
-# Install the pre-commit hook
-pre-commit install
-
 # Run the full stack across the repo
 ruff check .
 ruff format --check .
@@ -127,7 +124,8 @@ black llmmesh tests
 isort llmmesh tests
 ```
 
-Recommended order: **isort → black → ruff**. All three are configured in `pyproject.toml` / `ruff.toml`.
+Recommended order: **isort → black → ruff**. All three are configured in
+`pyproject.toml`.
 
 ---
 
@@ -173,10 +171,11 @@ cloud:
       base_url: "https://api.example.com/v1"
       model: "example-large"
       api_key_env: MY_PROVIDER_API_KEY
-      max_tokens: 4096
 ```
 
-`order` controls the sequence in which cloud providers are tried during failover. `max_tokens` is an optional per-provider cap.
+`order` controls the sequence in which cloud providers are tried during failover. A
+provider's key is read only from the environment variable named by `api_key_env` —
+an inline `api_key` is deliberately ignored.
 
 ### 2. Register the backend adapter
 
@@ -303,8 +302,7 @@ Before opening a PR, verify all of the following:
 - [ ] Full `pytest` suite passes
 - [ ] Coverage >= 80% for any new/changed code
 - [ ] No secrets, keys, or machine-specific detail (hostnames, IPs, hardware names) in commits
-- [ ] `examples/config.example.yaml` updated for any new config surface
-- [ ] Pre-commit hooks pass
+- [ ] `examples/config.example.yaml` (and `config.single-node.yaml`) updated for any new config surface
 
 ## Security notes
 

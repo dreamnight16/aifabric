@@ -236,6 +236,15 @@ def load_settings(path: Optional[str] = None) -> Settings:
     Secrets (api_key / cluster_key / cloud keys) are NOT required here; they are
     resolved lazily from env at use time so nothing secret lands on disk.
     """
+    # If a `.env` is present (as README/setup docs instruct), load it so its
+    # variables are available to the env-only secret resolution below. No-op
+    # when the file is absent; never overrides already-set process env.
+    try:
+        from dotenv import load_dotenv
+        load_dotenv()
+    except Exception:
+        pass  # python-dotenv missing is non-fatal; secrets then come from os.environ
+
     path = path or os.getenv("LLMMESH_CONFIG", "")
     if not path:
         path = _find_config()
@@ -257,7 +266,7 @@ def _read_config(path: str) -> Dict:
     suffix = Path(path).suffix.lower()
     if suffix in (".yaml", ".yml"):
         try:
-            import yaml  # lazy: pyyaml is an optional runtime dep
+            import yaml  # lazy import keeps JSON-only setups free of the dep
         except ImportError as e:
             raise RuntimeError("reading YAML config requires pyyaml (pip install pyyaml)") from e
         with open(path, "r", encoding="utf-8") as f:

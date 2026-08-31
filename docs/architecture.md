@@ -20,8 +20,9 @@ llmmesh treats every machine in the cluster as an equal citizen. There is no
 "leader" node, no control-plane agent, and no central database of peers. The
 two roles a node can play are the same role viewed from two sides:
 
-- **Inference host** — the local Ollama engine plus the per-node announce
-  daemon (`llmmesh.agent.create_agent_app`, run via `llmmesh agent`) that reports this node's live capacity.
+- **Inference host** — the local Ollama engine plus the per-node telemetry
+  daemon (`llmmesh.agent.create_agent_app`, run via `llmmesh agent`) whose `:9888/metrics`
+  reports this node's live capacity to peers that probe it.
 - **Router / gateway** — the OpenAI-compatible entry point
   (`llmmesh serve`) that classifies an incoming request and chooses a target.
 
@@ -35,20 +36,20 @@ failure stains the whole cluster.
 
 | Component | Port | Purpose |
 |-----------|------|---------|
-| Gateway | `:4000` | OpenAI-compatible API: `/v1/chat/completions`, `/v1/completions`, `/v1/models`, plus `/health`, `/status`, `/v1/peers`, `/v1/announce` |
-| Node-agent | `:9888` | Per-node telemetry + self-report: `/metrics` (versioned JSON), `/health`, `/v1/announce` (POST → 202), `/v1/peers` |
+| Gateway | `:4000` | OpenAI-compatible API: `/v1/chat/completions`, `/v1/completions`, `/v1/models`, `/v1/metrics`, plus `/health`, `/status`, `/v1/peers`, `/v1/announce` |
+| Node-agent | `:9888` | Per-node telemetry: `/metrics` (cluster-key-gated), `/health` (open) — a peer probes these for liveness/GPU |
 
 ### 1.2 Process model
 
 ```
             llmmesh serve                 llmmesh agent
    ┌─────────────────────────────┐       ┌──────────────────────────┐
-   │ config → peers → monitor    │       │  GPU sampler (gpu.py)    │
+   │ config → peers → gpu monitor │      │  GPU sampler (gpu.py)    │
    │ classify → routing → backends│      │  → :9888/metrics          │
-   │ fallback → app (ASGI)        │       │  → :9888/v1/announce     │
+   │ fallback → app (ASGI)        │       │  → :9888/health          │
    │  │  Ollama (local)  ◄───────┼───────┼─► local Ollama engine    │
-   │  └─► peer gateways          │       └──────────────────────────┘
-   └─────────────────────────────┘
+   │  └─► peer gateways          │       │                          │
+   └─────────────────────────────┘       └──────────────────────────┘
 ```
 
 `llmmesh serve` and `llmmesh agent` are **separate processes** on the same
@@ -134,11 +135,12 @@ after the first exchange — seeds are only how a fresh node learns its way in.
 
 ### 3.3 Announce gossip
 
-Each node's agent periodically self-reports via a POST to
-`:9888/v1/announce` of every peer it knows. That carries the node's current
-capacity (models, GPU utilization/free VRAM) plus its own address. The
-**gateway** also exposes `/v1/announce` so a peer can publish toward a
-gateway directly.
+Each node's gateway maintenance loop periodically POSTs its own self-report —
+its models, GPU utilization/free VRAM, and its address — to the `/v1/announce`
+endpoint of every peer it knows (the seed `peers[]` and any `broadcast_to`
+targets). The node-agent itself is pushed-to, not pushing: peers probe its
+`:9888/metrics` for capacity. The **gateway** exposes `/v1/announce` so a peer
+can publish toward it directly.
 
 Two properties make this gossip rather than a registry:
 
@@ -152,7 +154,7 @@ Two properties make this gossip rather than a registry:
 Flow:
 
 ```
-peer A (agent) --- POST /v1/announce {id,addr,cap} --> peer B gateway
+peer A (gateway) --- POST /v1/announce {id,addr,cap} --> peer B gateway
                                                         │ upsert local cache
 peer B gateway --- forwards announce (bounded) -------> peer C
 ```
@@ -162,7 +164,7 @@ peer B gateway --- forwards announce (bounded) -------> peer C
 Each cache entry carries `last_seen`. Any entry older than `peer_ttl_s` is
 dropped from the candidate set (it is no longer routed to, even if its
 address is still in the config), preventing a dead peer from accumulating
-"familiarity". `heartbeat_interval` is how often a node re-announces, and
+"familiarity". `announce_interval_s` is how often a node re-announces, and
 `peer_ttl_s` must be a small multiple of it so liveness is fresh.
 
 ### 3.5 Probe
@@ -285,7 +287,7 @@ for target in targets:
             yield chunk, target     # ← first chunk handed to client
         return
     except RETRYABLE as e:
-        monitor.mark_failed(target.node_key)
+        registry.mark_failed(target.node_key)
         if started:
             raise                  # COMMITTED: cannot fall back now
         # else: no chunk emitted yet → fall through to next candidate
@@ -310,8 +312,8 @@ There is no Prometheus/collector/manager to scrape. Every node is both a
 producer and a consumer.
 
 - **Producer:** each node-agent exposes `:9888/metrics` (versioned JSON,
-  e.g. `/metrics?version=1`) and `/health`, and self-reports via
-  `/v1/announce`.
+  e.g. `/metrics?version=1`) and `/health`. A node **announces** itself from its
+  gateway's maintenance loop (`POST /v1/announce`), not from the agent.
 - **Consumer:** a *routing* node pulls those endpoints lazily — at probe time,
   before it promotes a peer to a candidate. It does not maintain a long-lived
   collection pipeline to every peer.
@@ -354,8 +356,8 @@ Security is mandatory and non-negotiable.
   `DEEPSEEK_API_KEY`, `KIMI_API_KEY`). No provider key may appear in the
   YAML config. The bundle refuses to read cloud credentials from disk.
 - **Never commit secrets.** All configuration ships as
-  `examples/config.example.yaml` (the only shipped config); real keys live in
-  the environment.
+  the shipped config templates (`config.example.yaml`, `config.single-node.yaml`);
+  real keys live in the environment.
 
 ---
 
@@ -374,9 +376,9 @@ Config sketch (valid against the stated schema):
 
 ```yaml
 gateway:
-  bind_host: 127.0.0.1
+  bind_host: 198.51.100.1     # must be the address peers dial (A's own), not 127.0.0.1
   port: 4000
-  api_key: ""                 # required if bind_host != loopback; falls back to LLMMESH_API_KEY env
+  api_key: "<node-a-api-key>"  # required because bind_host is not loopback; falls back to LLMMESH_API_KEY env
   cors_origins: ["*"]         # default is wildcard; restrict to your clients' origins
 self:
   node_id: ""                 # blank -> UUID auto-generated + persisted to .llmmesh-state.json
@@ -396,7 +398,7 @@ peers:
 discovery:
   mode: gossip
   announce_interval_s: 30
-  peer_ttl_s: 120
+  peer_ttl_s: 300
   max_peers: 32
   broadcast_to: []
 routing:
@@ -515,9 +517,10 @@ The Python package (`llmmesh/`) organizes the responsibilities above:
 | `app` | The ASGI gateway: `/v1/*`, `/health`, `/status`, `/v1/peers`, `/v1/announce` |
 | `cli` | `llmmesh serve` / `agent` / `peers` / `models` |
 
-The per-node announce daemon lives in `llmmesh/agent.py` (`create_agent_app`)
+The per-node telemetry daemon lives in `llmmesh/agent.py` (`create_agent_app`)
 and exposes the `:9888` surface (`/metrics`, `/health`). The router app on
-`:4000` exposes the peer-exchange surface (`/v1/announce`, `/v1/peers`).
+`:4000` exposes the OpenAI API plus the peer-exchange surface (`/v1/announce`,
+`/v1/peers`), and its maintenance loop is what pushes this node's self-report.
 
 ---
 

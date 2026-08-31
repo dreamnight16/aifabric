@@ -25,9 +25,8 @@ single point of failure.
 
 The `PeerRegistry` lives in the gateway process and is the single source of
 truth for which peers are currently eligible to receive traffic. It is a
-`dict[node_id -> PeerRecord]` with a coarse-grained lock, because the
-node-agent announce daemon and the request-routing hot path touch it
-concurrently.
+`dict[node_id -> PeerRecord]` with a coarse-grained lock, because the gateway's
+announce loop and the request-routing hot path touch it concurrently.
 
 ### 1.1 PeerRecord
 
@@ -82,7 +81,7 @@ registry does not synchronously erase it at that instant — it keeps the record
 so `/v1/peers` can still show it as degraded/expired, then `prune()` removes it
 after a grace window. Two independent clocks are reason enough to expire:
 
-1. The node-agent announce interval is longer than the TTL.
+1. The node's own announce interval is longer than the TTL.
 2. The gateway loses the NodeAgent (crash, network partition).
 
 Both are self-healing: the next acceptable announce re-inserts the node
@@ -128,9 +127,16 @@ local bootstrap and for a peer pushing to the gateway directly.
 Headers:
 
 ```
-Authorization: Bearer <cluster_key>
+X-Cluster-Key: <cluster_key>
 Content-Type: application/json
 ```
+
+> **Code reality.** In the shipped code only the **gateway** (`:4000`) serves
+> `/v1/announce` and `/v1/peers`; the node-agent (`:9888`) serves only `/metrics`
+> and `/health`. Auth is the `X-Cluster-Key` header (not `Authorization: Bearer`),
+> and a successful announce returns `200 {"ok": true, ...}`, never `202`. The
+> richer `generation`/`schema_version` envelope below is design intent, not yet
+> implemented — the code's `merge_announce` accepts a flat JSON body.
 
 Body (the **AnnouncePayload**, `schema_version = 1`):
 
@@ -169,18 +175,19 @@ Body (the **AnnouncePayload**, `schema_version = 1`):
 | `self.role` | str | `"peer"`, `"gateway"`, or `"seed"`. |
 | `self.cluster_key` | str | Cluster/shared-secret token. |
 | `generation` | int | Monotonic per-node counter, used to reject stale frames (see §3.4). |
-| `gpu` | object | GPU capability snapshot (see `gpu.md`). Optional for CPU-only nodes. |
+| `gpu` | object | GPU capability snapshot (see architecture.md §4.4). Optional for CPU-only nodes. |
 | `models` | array | Model names this node serves. |
 | `announced_at` | float | Unix epoch the sender generated this payload. |
 
 ### 2.2 Response
 
-On success the receiver returns `202 Accepted` (not `200`) to signal
-*accepted for processing, reconciled asynchronously* — the sender does not need
-to block for the full registry reconcile:
+On success the aspirational receiver returns `202 Accepted` (not `200`) to signal
+*accepted for processing, reconciled asynchronously*. The **shipped** gateway
+returns the simpler `200 {"ok": true, "node_id": "...", "self_id": "..."}` — the
+node_id is spliced in synchronously and no `generation` field is echoed today.
 
 ```
-HTTP/1.1 202 Accepted
+HTTP/1.1 202 Accepted        (aspirational)
 Content-Type: application/json
 
 { "ok": true, "node_id": "node-b", "generation": 7, "received": 1760000001.000 }
@@ -190,7 +197,7 @@ On validation or authentication failure:
 
 | Status | Meaning |
 |--------|---------|
-| `401 Unauthorized` | Missing/invalid `Authorization` — the `cluster_key` did not match, or a non-loopback gateway has no `api_key` configured. |
+| `401 Unauthorized` | Missing/invalid `X-Cluster-Key` — the `cluster_key` did not match, or a non-loopback gateway has no `api_key` configured. |
 | `400 Bad Request` | `schema_version` unsupported, or required field missing / malformed. |
 | `409 Conflict` | `node_id` mismatch with a cluster member that already asserted a different identity. |
 
@@ -271,18 +278,17 @@ visibility, not routing eligibility.
 
 | Endpoint | Port | Purpose |
 |----------|------|---------|
-| `GET /v1/peers` | gateway `:4000` | Cluster-wide registry snapshot for clients/operators. |
-| `GET /v1/peers` | node-agent `:9888` | Local node's view — the peers it has heard from and would route to. |
-| `POST /v1/announce` | gateway `:4000` | Bootstrap/push entrypoint (pull the cluster view). |
-| `POST /v1/announce` | node-agent `:9888` | Over-the-wire self-report consumed by peers (→ `202`). |
-| `GET /health` | node-agent `:9888` | Liveness + health used by the heartbeat probe. |
-| `GET /metrics` | node-agent `:9888` | Versioned GPU/metrics JSON (see `gpu.md`). |
+| `GET /v1/peers` | gateway `:4000` | Cluster-wide registry snapshot for clients/operators (`X-Cluster-Key`). |
+| `POST /v1/announce` | gateway `:4000` | Ingest a peer self-report (`X-Cluster-Key`); returns `200`. |
+| `GET /health` | node-agent `:9888` | Liveness probe; used by peers to confirm a node is up. |
+| `GET /metrics` | node-agent `:9888` | Per-node telemetry JSON (GPU util/VRAM, models); `X-Cluster-Key`-gated. |
 
-The node-agent is the wire-facing component: it announces *out* to peers and
-answers `/v1/announce` from peers. The gateway is the client-facing component:
-it serves the OpenAI-compatible API and consults the registry for routing. A
-single node runs both, so a node's `gateway_port` and `metrics_port` are
-independent.
+The node-agent is the **probe target**: peers fetch its `/metrics` (and `/health`)
+for capacity/liveness. The gateway is both the client-facing component (serves the
+OpenAI-compatible API) and the wire-facing one (the `:9888`-hosted `/v1/announce`
+and `/v1/peers` described above do **not** exist on the node-agent today — they
+are served by the gateway on `:4000`). A single node runs both, so a node's
+`gateway_port` and `metrics_port` are independent.
 
 ### 3.4 Generation (`gen`) and stale-announce rejection
 
@@ -321,8 +327,9 @@ Every valid announce refreshes `last_seen = now`. Heartbeat successes also
 refresh `last_seen` without a full announce.
 
 **Rule of thumb:** keep `announce_interval_s` comfortably below
-`peer_ttl_s` (e.g. announce every 30 s, TTL 120 s). If `announce_interval_s`
-ever exceeds `peer_ttl_s` the node will oscillate in and out of the registry.
+`peer_ttl_s` (e.g. announce every 30 s, TTL 300 s — the shipped default). If
+`announce_interval_s` ever exceeds `peer_ttl_s` the node will oscillate in and
+out of the registry.
 
 ### 3.6 Registry vs `/v1/peers` listing
 
@@ -381,8 +388,8 @@ peers:
 discovery:
   mode: "gossip"              # this node actively gossips outward
   announce_interval_s: 30
-  peer_ttl_s: 120
-  max_peers: 64
+  peer_ttl_s: 300
+  max_peers: 32
   broadcast_to: []          # extra announce targets as "host:port"; empty = none
 ```
 
@@ -392,7 +399,7 @@ discovery:
 # 1. Ensure Ollama serves the models it intends to offer.
 ollama pull llama3.1:8b
 
-# 2. Start the node-agent (announce + metrics daemon)
+# 2. Start the node-agent (per-node telemetry daemon)
 llmmesh agent --config ./config.example.yaml
 
 # 3. Start the gateway/router
@@ -535,7 +542,7 @@ peers:
 discovery:
   mode: "gossip"
   announce_interval_s: 30
-  peer_ttl_s: 120
+  peer_ttl_s: 300
 ```
 
 `node-x` does **not** need the full seed set. It pulls the cluster view from the
@@ -587,15 +594,15 @@ any more than through any other peer.
   start without a non-empty `api_key`. Client requests to the OpenAI-compatible
   API must then carry `Authorization: Bearer <api_key>`.
 - **`cluster_key` authenticates announce/peers.** Both `/v1/announce` and
-  `/v1/peers` require a matching `cluster_key` in the `Authorization` header for
-  any non-loopback bind. A wrong or missing key is `401`.
+  `/v1/peers` (on the gateway) require a matching `cluster_key` in the
+  `X-Cluster-Key` header. A wrong or missing key is `401`.
 - **Never commit secrets.** Ship `config.example.yaml` with placeholder values
   only. Real `api_key`/`cluster_key` values come from the environment or an
   out-of-band config that is git-ignored.
 - **Cloud keys come only from env.** Provider credentials (e.g.
   `ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY`, `KIMI_API_KEY`) are read from the
-  environment, never from the config file. See `docs/cloud-fallback.md` for the
-  provider model.
+  environment, never from the config file. See
+  [`config-reference.md`](config-reference.md#cloud) for the provider model.
 - **Defaults are loopback.** The binding default for both the gateway and the
   node-agent is `127.0.0.1`. Getting exposed to a shared network is an explicit,
   misconfigurable choice, not the out-of-the-box state.
@@ -610,10 +617,10 @@ any more than through any other peer.
 | `self.address` | — | The address others use to reach this node. |
 | `self.ollama_port` | `11434` | This node's Ollama port. |
 | `self.cluster_key` | — | Shared-secret network token. |
-| `discovery.mode` | `"gossip"` | `"gossip"` (gossip to peers), `"static"`, or `"both"`. |
+| `discovery.mode` | `"gossip"` | `"gossip"` (self-reports to seeds/broadcast), `"both"` (gossip + static), or `"static"` (seed list only). |
 | `discovery.announce_interval_s` | `30` | How often this node pushes its self-report. |
-| `discovery.peer_ttl_s` | `120` | How long a record is trusted without refresh. |
-| `discovery.max_peers` | `64` | Max peer records to retain. |
+| `discovery.peer_ttl_s` | `300` | How long a record is trusted without refresh. |
+| `discovery.max_peers` | `32` | Max peer records to retain. |
 | `discovery.broadcast_to` | `[]` | Extra announce targets as `"host:port"` strings; empty = none. |
 | `discovery.probe_fallback` | `true` | Probe an unknown peer's `/metrics` when its health is unknown. |
 | `routing.max_hops` | `2` | Bound on peer-to-peer delegation depth. |

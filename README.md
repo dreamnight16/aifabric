@@ -13,6 +13,10 @@ and finally to a cloud provider.
 Point any OpenAI-compatible client at one node and it can transparently use the
 compute of the whole mesh.
 
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
+[![CI](https://github.com/llmmesh/llmmesh/actions/workflows/ci.yml/badge.svg)](https://github.com/llmmesh/llmmesh/actions/workflows/ci.yml)
+
 ---
 
 ## Why
@@ -41,9 +45,13 @@ cd llmmesh
 pip install -e .
 
 # 2. Create your node config
-cp examples/config.example.yaml config.yaml
-# edit config.yaml — set at least `self.node_id` (or leave blank to auto-generate),
-# `self.cluster_key`, and any seed `peers`
+#    single node, loopback-only, no auth needed:
+cp examples/config.single-node.yaml config.yaml
+#    (or copy the full two-node template and fill it in:)
+# cp examples/config.example.yaml config.yaml
+# For a single node the config just works as-is. For a mesh, set
+# `gateway.bind_host` to this node's reachable address, a non-empty
+# `gateway.api_key`, and `self.cluster_key` — see examples/config.example.yaml.
 
 # 3. Start the gateway (the router / OpenAI endpoint) on this node
 llmmesh serve
@@ -53,8 +61,10 @@ llmmesh agent
 ```
 
 `llmmesh serve` binds the OpenAI-compatible gateway on `127.0.0.1:4000` by
-default. `llmmesh agent` starts the per-node announce/metrics daemon on
-`127.0.0.1:9888`. Running the agent on a second machine is enough to make it a
+default. `llmmesh agent` starts the per-node telemetry daemon on
+`127.0.0.1:9888` (its `/metrics` is what peers probe for GPU/load). The
+gateway's maintenance loop is what actually announces this node to its seed
+peers, so running `llmmesh serve` on a second machine is enough to make it a
 discoverable peer (see [The peer model](#the-peer-model)).
 
 ### CLI reference
@@ -76,15 +86,18 @@ processes:
 1. **The gateway** (`llmmesh serve`, port `:4000`) — exposes the OpenAI API,
    classifies requests, builds a routing plan, dispatches to a target, and
    handles failover.
-2. **The node agent** (`llmmesh agent`, port `:9888`) — a per-node announce and
-   metrics daemon that reports the node's identity, GPU state, and available
-   models to the mesh, and answers peer health queries.
+2. **The node agent** (`llmmesh agent`, port `:9888`) — a per-node telemetry
+   daemon that answers peer probes: its `/metrics` reports the node's GPU
+   utilization/VRAM and the models it serves.
 
 A request flows through the gateway like this:
 
 1. **Classify** — the prompt is mapped to a task type (`simple`, `coding`,
    `code_debug`, `reasoning`, `agent`, or `general`) by deterministic
-   keyword/scoring heuristics (optionally augmented with a model pass).
+   keyword/scoring heuristics. A model-assisted classification pass
+   (`routing.classify_with_model`) is declared but **not yet wired** — the
+   classifier is always keyword-based (see
+   [Current limitations](#current-limitations)).
 2. **Pick a target pool** — the task type selects which nodes/models should
    handle it (e.g. a small local model for a trivial request, a reasoning model
    for a math proof).
@@ -101,7 +114,8 @@ stream, so mid-stream failover is deliberately avoided.
 
 ## Single-node example
 
-The simplest mesh is one node talking to its own local Ollama. `config.yaml`:
+The simplest mesh is one node talking to its own local Ollama. This matches the
+shipped `examples/config.single-node.yaml`:
 
 ```yaml
 gateway:
@@ -161,11 +175,19 @@ identical in shape to OpenAI's.
 
 ## Two-peer example
 
-Add a second machine that also runs Ollama and `llmmesh agent` — here it is
-`node-b` — and give each node a `peers` entry describing the other. Node A's
-`config.yaml`:
+Add a second machine that also runs Ollama, `llmmesh serve`, and `llmmesh agent`
+— here it is `node-b` — and give each node a `peers` entry describing the other.
+Node A's `config.yaml`:
 
 ```yaml
+gateway:
+  bind_host: <node-a-host>      # MUST be the address peers dial (e.g. Tailscale IP),
+                                # not 127.0.0.1 — else cross-node routing can't work
+  port: 4000
+  api_key: <node-a-api-key>     # required because bind_host is not loopback
+  cors_origins: ["*"]
+  extra_system_prompt: ""
+
 self:
   node_id: node-a
   name: node-a
@@ -229,25 +251,24 @@ plan — including cloud, if `cloud.enabled: true`.
 |--------|------|-------------|
 | `POST` | `/v1/chat/completions` | OpenAI-compatible chat completions (streaming and non-streaming) |
 | `POST` | `/v1/completions` | OpenAI-compatible legacy completions |
-| `GET`  | `/v1/models` | Models available across the mesh |
-| `GET`  | `/health` | Gateway liveness probe |
-| `GET`  | `/status` | Gateway, peer, and routing health overview |
-| `GET`  | `/v1/peers` | Peers currently known to this gateway |
-| `POST` | `/v1/announce` | Ingest a peer self-report |
+| `GET`  | `/v1/models` | Models available across the mesh (`api_key`-gated) |
+| `GET`  | `/v1/metrics` | Request/error counters and a peer snapshot (`api_key`-gated) |
+| `GET`  | `/health` | Gateway liveness probe (unauthenticated) |
+| `GET`  | `/status` | Gateway, peer, and routing health overview (`cluster_key`-gated) |
+| `GET`  | `/v1/peers` | Peers currently known to this gateway (`cluster_key`-gated) |
+| `POST` | `/v1/announce` | Ingest a peer self-report (`cluster_key`-gated); returns `200 {"ok": true, ...}` |
 
 ### Node agent (`llmmesh agent`, default `:9888`)
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `GET`  | `/metrics` | Versioned per-node metrics (GPU util/VRAM, load, models) |
-| `GET`  | `/health` | Node agent liveness probe |
-| `POST` | `/v1/announce` | Peer self-report; returns `202 Accepted` |
-| `GET`  | `/v1/peers` | Peers this node is connected to |
+| `GET`  | `/metrics` | Per-node telemetry (GPU util/VRAM, models). `cluster_key`-gated unless bound to loopback with no key configured. |
+| `GET`  | `/health` | Node agent liveness probe (unauthenticated, minimal) |
 
 Errors are returned as OpenAI-style envelopes with standard status codes —
-`401` for a bad/absent `api_key`, `404` when a requested model is unknown,
-`502` for a backend failure, and `503` when no target in the plan could
-complete the request.
+`401` for a bad/absent `api_key` or `cluster_key`, `429` when the rate limit is
+hit, `413` for an oversized body, `502` for a backend failure, and `503` when
+no target in the plan could complete the request.
 
 ---
 
@@ -295,13 +316,11 @@ There are two ways to bring a node into the mesh:
    Then run `llmmesh serve` and `llmmesh agent` on the new node. The new node
    must use the same `cluster_key` so its announce/peers calls authenticate.
 
-2. **Discovery.** Set `discovery.mode: announce` and `broadcast_to` to the
-   addresses of existing peers (or rely on the announce fan-out from a seed
-   node). Nodes self-report every `announce_interval_s`, and each node tracks
-   peers for `peer_ttl_s` before considering them stale.
-
-   `nodes()` in the config provides optional human-friendly aliases for peers
-   and lets you override a peer's `role` without changing the peer's own config.
+2. **Discovery.** Set `discovery.mode: gossip` (or `both`) so nodes announce
+   themselves to the `peers[]` seeds (plus any `broadcast_to` `"host:port"`
+   targets) every `announce_interval_s`, and each node tracks peers for
+   `peer_ttl_s` before evicting them as stale. `static` mode uses only the
+   `peers[]` seed list and sends no announce traffic.
 
 Verify the mesh is populated with `llmmesh peers` on any node.
 
@@ -325,17 +344,45 @@ Verify the mesh is populated with `llmmesh peers` on any node.
 - Request bodies are capped at 8 MiB (`413` beyond that), enforced before any
   parsing.
 
-All settings are declared in `examples/config.example.yaml` — the only config
-that ships — covering `gateway`, `self`, `peers`, `discovery`, `cloud`,
-`routing`, and `classify`.
+The shipped templates are `examples/config.single-node.yaml` (loopback, no
+auth — the quickest way to try it) and `examples/config.example.yaml` (the full
+two-node, placeholder-credential template). Every setting is documented in
+[`docs/config-reference.md`](docs/config-reference.md).
+
+---
+
+## Current limitations
+
+llmmesh is `0.1.0` and some config fields exist for forward-compatibility but
+are **inert** — they are declared in the schema and defaulted, but not yet
+honoured by the runtime. Enabling them has no effect. Where a doc describes one
+as live, treat the code as authoritative. The canonical list lives in the
+[`docs/config-reference.md`](docs/config-reference.md#not-yet-implemented-fields)
+"Not-yet-implemented fields" table; in short:
+
+- `discovery.probe_fallback` — declared; a peer's health is trusted from config
+  (`assume_available_when_unknown`), no `/metrics` probe is sent.
+- `routing.classify_with_model`, `routing.prefer_hint`, `routing.timeout_s` —
+  declared, not read. The real outbound timeout is `backends.HTTP_TIMEOUT`.
+- `classify.locale`, `classify.keyword_file` — declared, not read; the classifier
+  ships built-in Chinese+English keyword lists.
+- `gateway.max_request_tokens` — declared, not enforced.
+- Unknown-model requests return `503` (no backend matched), not a `404`
+  `ModelNotFound` — the typed error exists in `errors.py` but is never raised.
 
 ---
 
 ## Docs
 
-Detailed guides live in [`docs/`](docs/) — architecture, a full configuration
-reference, and multi-node operator guides (discovery tuning, cloud delegation)
-are being written there. This README is the starting point.
+Detailed guides live in [`docs/`](docs/):
+
+- [`docs/config-reference.md`](docs/config-reference.md) — every config field, with defaults
+- [`docs/architecture.md`](docs/architecture.md) — the design: symmetric peers, no hub
+- [`docs/peer-discovery.md`](docs/peer-discovery.md) — how nodes find and forget each other
+- [`docs/security.md`](docs/security.md) — the security contract and threat model
+- [`docs/setup-generic.md`](docs/setup-generic.md) — cross-platform multi-node setup
+
+This README is the starting point.
 
 ## License
 

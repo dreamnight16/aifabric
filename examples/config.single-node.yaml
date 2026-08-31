@@ -1,0 +1,74 @@
+# =============================================================================
+# llmmesh — single-node, loopback-only config
+#
+# The simplest bootable setup: one node, no peers, no cloud. Good for trying
+# out the router against a local Ollama without exposing anything to a network.
+#
+#   cp examples/config.single-node.yaml config.yaml && llmmesh serve
+#
+# GET /health and GET /v1/models both answer locally with NO auth, because this
+# config leaves gateway.api_key blank AND binds loopback (see the security rules
+# in config.example.yaml). To expose this to a LAN/overlay, set gateway.bind_host
+# to that address AND provide a non-empty gateway.api_key.
+# =============================================================================
+
+gateway:
+  bind_host: 127.0.0.1
+  port: 4000
+  api_key: ""                 # blank is fine for loopback-only; required off-loopback
+  api_key_env: LLMMESH_API_KEY
+  cors_origins: "*"
+  extra_system_prompt: ""
+
+self:
+  # Blank node_id -> a UUID is generated once and persisted to .llmmesh-state.json.
+  node_id: ""
+  name: node-a
+  address: 127.0.0.1
+  gateway_port: 4000
+  ollama_port: 11434
+  metrics_port: 9888
+  cluster_key: ""             # single node, no peers to authenticate
+  kind: ollama
+
+  models:
+    default: qwen3.5:9b
+    simple:  qwen3.5:4b
+    reasoning: deepseek-r1:14b
+
+  gpu:
+    enabled: true
+    util_high: 85
+    util_low: 60
+    free_vram_low_pct: 6
+    free_vram_high_pct: 10
+    probe_interval_s: 5
+
+# No other nodes.
+peers: []
+
+discovery:
+  # static = use only the seed list (empty here); no announce traffic at all.
+  mode: static
+  announce_interval_s: 30
+  peer_ttl_s: 300
+  max_peers: 32
+  probe_fallback: false
+  broadcast_to: []
+
+cloud:
+  enabled: false
+  order: []
+  delegate: false
+  max_hops: 2
+  providers: {}
+
+routing:
+  max_attempts: 0
+  max_hops: 2
+  classify_with_model: false
+  rate_per_minute: 0
+
+classify:
+  locale: zh
+  keyword_file: ""

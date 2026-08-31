@@ -48,9 +48,10 @@ Request flow:
 
 ### 1.2 `cluster_key` authenticates the peer-federation surface
 
-The federation endpoints `/v1/peers` and `/v1/announce` on both the gateway and
-the node-agent are intra-cluster control-plane traffic. A single shared secret,
-`cluster_key`, proves membership.
+The federation endpoints `/v1/peers` and `/v1/announce` live **on the gateway**
+(`:4000`) and are intra-cluster control-plane traffic. A single shared secret,
+`cluster_key`, proves membership. (The node-agent on `:9888` serves only
+`/metrics` and `/health`; its `/metrics` is also cluster-key-gated.)
 
 - Every `peer` entry and the local `self` block carry a `cluster_key`.
 - A node only accepts an `/v1/announce` or `/v1/peers` request if the presented
@@ -68,8 +69,8 @@ deployments.
 
 ### 1.3 The node-agent `/metrics` is authenticated
 
-The node-agent (`:9888`) exposes the versioned metrics endpoint
-(`/metrics`), `/health`, `/v1/announce`, and `/v1/peers`.
+The node-agent (`:9888`) exposes a versioned metrics endpoint (`/metrics`) and
+`/health`.
 
 - `/metrics` is **not anonymous**. It is the agent's read-only telemetry and
   GPU/health snapshot. It is protected by `cluster_key` (and, when bound
@@ -77,8 +78,9 @@ The node-agent (`:9888`) exposes the versioned metrics endpoint
   to trusted cluster members).
 - `/health` is intentionally unauthenticated and minimal (liveness only). It
   leaks nothing about models, load, or topology.
-- `/v1/announce` and `/v1/peers` are `cluster_key`-gated, exactly as in
-  §1.2.
+
+The node-agent has **no** `/v1/announce` or `/v1/peers` endpoints — those peer
+-federation routes are served by the gateway (§1.2).
 
 > Design intent: `/metrics` describes the node's GPU, models, and request
 > counters — useful to an attacker mapping the cluster. Gate it. `/health`
@@ -116,11 +118,11 @@ authoritative endpoint, never through a process-level proxy.
 - It applies equally to the **cloud** backends and to the **peer-federation**
   clients. A peer is just another upstream; `cluster_key` authority headers must
   also not traverse an unvetted proxy.
-- It does **not** disable an operator-intended `proxy:` stanza in the config.
-  An explicit, config-level proxy (e.g. `cloud.providers.<name>.proxy`) is a
-  deliberate operator choice. The prohibition is specifically against silently
-  inheriting the process environment's proxy. If an operator *wants* a proxy,
-  they opt in per-provider in config — never via ambient environment variables.
+- There is currently **no** per-provider `proxy` config field — a provider can
+  be reached directly only. If an operator needs a proxy, they must provide it
+  at a lower layer (e.g. a transparent gateway in front of the node) rather than
+  relying on the ambient `HTTP_PROXY`/`HTTPS_PROXY` environment, which llmmesh
+  deliberately ignores.
 
 > **Checklist:** grep the transport construction. If any `httpx`/
 > `OpenAI`/SDK client is constructed without `trust_env=False` (or an
@@ -208,24 +210,27 @@ protected by `cluster_key` and are only reachable inside the trust boundary.
 
 ### 4.1 Request size cap
 
-The request body size is bounded, both at the gateway intake and at the
-node-agent intake.
+The request body size is bounded **at the gateway intake** (`:4000`).
 
 - An inbound request exceeding the configured byte limit is rejected with
   `413 Payload Too Large` before any routing or upstream call.
 - The cap applies to the raw request body (and to any base64-encoded media in
   vision/multimodal payloads), preventing a single caller from exhausting
   memory on the gateway or on a downstream peer.
+- The node-agent (`:9888`) is a small telemetry endpoint and does not apply this
+  cap; it accepts only `/metrics` and `/health` GETs.
 
 ### 4.2 Request rate limiting
 
-The gateway rate-limits per caller (per API key / client address) to prevent
-one consumer from starving peers and to blunt credential-stuffing and resource
-exhaustion.
+The gateway rate-limits **per direct client host** to prevent one consumer from
+starving peers and to blunt credential-stuffing and resource exhaustion.
 
 - The limit is enforced on the authenticated model endpoints.
-- Beyond-safe-mode backpressure should surface as `429 Too Many Requests` with
-  an informative `Retry-After`.
+- `X-Forwarded-For` is deliberately **not** trusted (a client can forge it), so
+  behind a reverse proxy every client shares one bucket — put a per-client
+  limiter in front if you need per-user quotas.
+- A throttled request surfaces as `429 Too Many Requests` (no `Retry-After`
+  header is emitted by the built-in limiter).
 - Rate limiting is distinct from failover: a throttled request is not a failed
   request, so it must not trigger peer failover.
 

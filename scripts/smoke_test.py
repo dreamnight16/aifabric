@@ -79,6 +79,11 @@ def check_health() -> None:
 def check_models() -> None:
     status, body = _request("GET", "/v1/models")
     print(f"[models]     status={status} body={_preview(body)}")
+    if status == 401:
+        raise AssertionError(
+            "/v1/models returned 401 — this gateway requires auth; set "
+            "LLMMESH_API_KEY to the configured gateway.api_key"
+        )
     if status != 200:
         raise AssertionError(f"/v1/models expected 200, got {status}")
     if isinstance(body, dict) and "data" in body and body["data"] is None:
@@ -86,7 +91,10 @@ def check_models() -> None:
 
 
 def check_chat() -> None:
-    model = os.environ.get("LLMMESH_MODEL")
+    # "auto" routes by task classification to the node's own default model, so
+    # this works without knowing a model id in advance. Sending null would be a
+    # pydantic validation error (model: str), so never pass None.
+    model = os.environ.get("LLMMESH_MODEL") or "auto"
     payload = {
         "model": model,
         "messages": [{"role": "user", "content": "ping"}],

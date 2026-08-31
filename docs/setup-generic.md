@@ -79,10 +79,13 @@ Copy-Item examples/config.example.yaml config.yaml
 
 At minimum, set:
 
+- `gateway.bind_host` — to this node's reachable overlay address (not
+  `127.0.0.1`) so the gateway *and* the node-agent are reachable by peers
 - `gateway.api_key` — **required** whenever `gateway.bind_host` is not loopback
 - `self.node_id` — a unique ID for this node
 - `self.cluster_key` — shared secret authenticating announce/peers between nodes
-- `self.address` / `self.metrics_port` — where this node's agent is reachable
+- `self.address` — the same overlay address peers should dial (reaching both the
+  gateway on `gateway_port` and the agent on `metrics_port`)
 
 ---
 
@@ -153,19 +156,20 @@ peers:
 
 ```yaml
 discovery:
-  mode: static            # "static" (seed list) | "gossip" (peer self-reports) | "both"
+  mode: gossip            # "static" (seed list only) | "gossip" (peer self-reports) | "both"
   announce_interval_s: 30
-  peer_ttl_s: 90
-  max_peers: 50
-  broadcast_to: ["10.10.0.0/16"]
+  peer_ttl_s: 300
+  max_peers: 32
+  broadcast_to: []        # extra "host:port" announce targets beyond the seeds
 ```
 
-- `mode` — `static` peers are read from the config list; `gossip` uses peer
-  self-reports; `both` combines them.
-- `announce_interval_s` — how often the node-agent re-announces itself.
+- `mode` — `static` uses only the config `peers[]` list (no announce traffic);
+  `gossip` pushes self-reports to the seed `peers[]`/`broadcast_to` targets; `both`
+  combines them.
+- `announce_interval_s` — how often a node's gateway re-announces itself.
 - `peer_ttl_s` — how long a peer stays valid without a fresh announce.
 - `max_peers` — cap on tracked/relayed peers.
-- `broadcast_to` — optional overlay destinations for announces.
+- `broadcast_to` — extra `"host:port"` destinations for announces (not a CIDR).
 
 ---
 
@@ -188,12 +192,13 @@ instead of fast keyword rules.
 
 ```yaml
 classify:
-  locale: en
-  keyword_file: examples/classify_keywords.txt
+  locale: zh
+  keyword_file: ""          # not yet wired; the classifier ships built-in zh+en keyword lists
 ```
 
-`locale` and a keywords file drive request classification (language/task selection)
-used to pick a backend.
+The classifier uses built-in Chinese + English keyword heuristics. `locale` and
+`keyword_file` are declared for forward-compatibility but are not yet read —
+see [`config-reference.md`](config-reference.md#not-yet-implemented-fields).
 
 ---
 
@@ -202,10 +207,11 @@ used to pick a backend.
 ```yaml
 cloud:
   enabled: true
+  # `order` lists provider NAMES (keys of `providers`), tried in order during
+  # failover. Not tier labels like "local"/"peers".
   order:
-    - local
-    - peers
-    - cloud
+    - anthropic
+    - deepseek
   delegate: false
   providers:
     anthropic:
@@ -269,9 +275,15 @@ Gateway endpoints:
 - `POST /v1/chat/completions`
 - `POST /v1/completions`
 - `GET /v1/models`
+- `GET /v1/metrics`
 - `GET /health`, `GET /status`
 - `GET /v1/peers`
 - `POST /v1/announce` (peer self-report)
+
+> Auth: the OpenAI-compatible surface (`/v1/models`, `/v1/metrics`,
+> `/v1/chat/completions`, `/v1/completions`) takes `Authorization: Bearer
+> <gateway.api_key>`. The peer-federation routes (`/v1/peers`, `/v1/announce`)
+> take `X-Cluster-Key: <self.cluster_key>`.
 
 ---
 
@@ -286,10 +298,11 @@ llmmesh agent
 
 The node-agent daemon exposes:
 
-- `GET /health`
-- `GET /v1/peers`
-- `POST /v1/announce` — peer self-report; responds `202 Accepted`
-- `GET /metrics` — versioned JSON (e.g. GPU state, load)
+- `GET /health` — open liveness probe
+- `GET /metrics` — per-node telemetry (GPU util/VRAM, models); `cluster_key`-gated
+
+It has **no** `/v1/announce` or `/v1/peers` routes — those are gateway-side
+(`:4000`) and are what peers push their self-report to.
 
 Verify locally:
 
