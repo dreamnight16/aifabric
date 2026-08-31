@@ -7,8 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [0.1.0] - 2026-08-31
 
-First public release of **llmmesh** — a decentralized peer-to-peer AI cluster
-router with an OpenAI-compatible API.
+First public release of **AIFabric** — a decentralized AI compute fabric that
+pools your scattered local GPUs into one OpenAI-compatible endpoint. The fabric
+is modality-agnostic; in `0.1.0` the implemented payload is text LLM inference.
 
 ### Added
 
@@ -20,11 +21,11 @@ router with an OpenAI-compatible API.
   `POST /v1/completions`, `GET /v1/models`, plus gateway `GET /health`,
   `GET /status`, `GET /v1/peers`, `POST /v1/announce`.
 - **GPU-aware failover.** Local `nvidia-smi` probe with a hysteresis busy/clear
-  band (`llmmesh/gpu.py`); a saturated node de-ranks itself in favour of an
+  band (`aifabric/gpu.py`); a saturated node de-ranks itself in favour of an
   idle peer.
 - **Deterministic task classification.** A prompt is typed (`simple`, `coding`,
   `code_debug`, `reasoning`, `agent`, `general`) by keyword/scoring heuristics
-  (`llmmesh/classify.py`), then best-first routing builds an ordered plan.
+  (`aifabric/classify.py`), then best-first routing builds an ordered plan.
 - **Peer discovery + health.** `PeerRegistry` tracks peers by stable `node_id`,
   with TTL eviction, `/metrics` probe fallback, and announce fan-out
   (`static` / `gossip` / `both` modes).

@@ -1,6 +1,6 @@
-# llmmesh — Cross-Platform Multi-Node Setup
+# AIFabric — Cross-Platform Multi-Node Setup
 
-llmmesh is a decentralized, OpenAI-compatible peer-to-peer AI cluster router. Every
+AIFabric is a decentralized, OpenAI-compatible AI compute fabric. Every
 node is a symmetric peer: it runs local inference (e.g. Ollama), advertises its own
 GPU state via a `node-agent`, routes requests to itself or any available peer, fails
 over among peers, then falls through to cloud.
@@ -57,7 +57,7 @@ python -m pip install -e ".[dev]"
 Verify the CLI is available:
 
 ```bash
-llmmesh --help
+aifabric --help
 ```
 
 ---
@@ -252,7 +252,7 @@ $env:DEEPSEEK_API_KEY = "..."
 ## 11. Start the gateway
 
 ```bash
-llmmesh serve
+aifabric serve
 ```
 
 This runs the OpenAI-compatible router/gateway. Default binding is `127.0.0.1:4000`.
@@ -293,7 +293,7 @@ On each machine (in its own checkout, with its own `config.yaml` — unique
 `self.node_id`, `self.address` set to that node's overlay IP):
 
 ```bash
-llmmesh agent
+aifabric agent
 ```
 
 The node-agent daemon exposes:
@@ -316,8 +316,8 @@ curl http://127.0.0.1:9888/metrics
 ## 13. Inspect peers / models
 
 ```bash
-llmmesh peers    # list known peers
-llmmesh models   # list available/known models
+aifabric peers    # list known peers
+aifabric models   # list available/known models
 ```
 
 ---
@@ -367,9 +367,9 @@ sudo pfctl -f /etc/pf.conf -e
 **Windows Firewall (PowerShell, as Administrator):**
 
 ```powershell
-New-NetFirewallRule -DisplayName "llmmesh gateway" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 4000 -RemoteAddress 10.10.0.0/16
-New-NetFirewallRule -DisplayName "llmmesh agent"   -Direction Inbound -Action Allow -Protocol TCP -LocalPort 9888 -RemoteAddress 10.10.0.0/16
-New-NetFirewallRule -DisplayName "llmmesh ollama"  -Direction Inbound -Action Allow -Protocol TCP -LocalPort 11434 -RemoteAddress 10.10.0.0/16
+New-NetFirewallRule -DisplayName "aifabric gateway" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 4000 -RemoteAddress 10.10.0.0/16
+New-NetFirewallRule -DisplayName "aifabric agent"   -Direction Inbound -Action Allow -Protocol TCP -LocalPort 9888 -RemoteAddress 10.10.0.0/16
+New-NetFirewallRule -DisplayName "aifabric ollama"  -Direction Inbound -Action Allow -Protocol TCP -LocalPort 11434 -RemoteAddress 10.10.0.0/16
 ```
 
 Keep loopback (`127.0.0.1`) open for local operations. Prefer binding the gateway to

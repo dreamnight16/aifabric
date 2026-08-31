@@ -2,10 +2,10 @@
 """routing 模块测试: 去中心 plan 决策、prefer 精确选型、busy 降权、cloud 回退。"""
 import pytest
 
-from llmmesh.config import Models, PeerConfig, Settings, CloudProvider, CloudConfig
-from llmmesh.peers import PeerRegistry
-from llmmesh.routing import finalize_plan, task_cap
-from llmmesh.classify import TaskType
+from aifabric.config import Models, PeerConfig, Settings, CloudProvider, CloudConfig
+from aifabric.peers import PeerRegistry
+from aifabric.routing import finalize_plan, task_cap
+from aifabric.classify import TaskType
 
 
 def make_2_node_cloud(cloud=True):

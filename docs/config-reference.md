@@ -1,9 +1,9 @@
 # Configuration reference
 
-`llmmesh` reads a YAML config (JSON also works) from an explicit `LLMMESH_CONFIG`
+`aifabric` reads a YAML config (JSON also works) from an explicit `AIFABRIC_CONFIG`
 path, or from `config.yaml` in the working directory, else falls back to built-in
 defaults. Every field below maps to the Pydantic schema in
-`llmmesh/config.py` — the two never diverge (a field that exists here also
+`aifabric/config.py` — the two never diverge (a field that exists here also
 exists there, and vice-versa).
 
 The only shipped templates are `examples/config.single-node.yaml` (loopback,
@@ -14,10 +14,10 @@ no auth — the quickest way to try it) and `examples/config.example.yaml`
 
 | Field | Type | Default | Meaning |
 |-------|------|---------|---------|
-| `bind_host` | `str` | `127.0.0.1` | Address the OpenAI-compatible router listens on. Binding a non-loopback value **requires** a non-empty `gateway.api_key` (or `LLMMESH_API_KEY` env), else the node refuses to boot. |
+| `bind_host` | `str` | `127.0.0.1` | Address the OpenAI-compatible router listens on. Binding a non-loopback value **requires** a non-empty `gateway.api_key` (or `AIFABRIC_API_KEY` env), else the node refuses to boot. |
 | `port` | `int` | `4000` | Port for the `/v1/*` router surface. |
 | `api_key` | `str` | `""` | Secret clients present via `Authorization: Bearer`. Blank is fine for loopback; required off-loopback. |
-| `api_key_env` | `str` | `LLMMESH_API_KEY` | Env var consulted when `api_key` is blank (runtime fallback). |
+| `api_key_env` | `str` | `AIFABRIC_API_KEY` | Env var consulted when `api_key` is blank (runtime fallback). |
 | `cors_origins` | `list[str]` | `["*"]` | Allowed CORS origins. Accepts a comma string too (`"*"` or `"a,b"`). Default is wildcard — restrict this for a public deployment. |
 | `extra_system_prompt` | `str` | `""` | Prefix appended to every system prompt that passes through this node. |
 | `max_request_tokens` | `int?` | `null` | Reserved (not yet enforced). |
@@ -33,7 +33,7 @@ Every entry under `peers[]` is a `PeerConfig`. `self` uses the same shape.
 
 | Field | Type | Default | Meaning |
 |-------|------|---------|---------|
-| `node_id` | `str` | `""` | Stable UUID. Blank on `self` → one is generated and persisted to `.llmmesh-state.json`. |
+| `node_id` | `str` | `""` | Stable UUID. Blank on `self` → one is generated and persisted to `.aifabric-state.json`. |
 | `name` | `str` | `""` | Human label (hostname) shown in `/v1/peers` and used as a routing label. |
 | `address` | `str` | `127.0.0.1` | Host/IP others use to reach this node (no scheme). For `self`, the overlay/public address you want peers to dial. |
 | `gateway_port` | `int` | `4000` | This node's router (`:v1`) port. |

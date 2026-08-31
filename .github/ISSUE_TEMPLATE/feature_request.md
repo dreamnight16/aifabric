@@ -1,6 +1,6 @@
 ---
 name: Feature request
-about: Suggest an improvement or new capability for llmmesh
+about: Suggest an improvement or new capability for aifabric
 title: "[Feature] "
 labels: enhancement
 assignees: ''

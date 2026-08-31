@@ -2,11 +2,11 @@
 """backends 模块测试: 传输层用假 httpx,验证翻译、无拓扑泄露、trust_env=False、错误裁剪。"""
 import pytest
 
-import llmmesh.backends as backends
-from llmmesh.backends import (Target, build_targets_from_plan, cloud_chat,
+import aifabric.backends as backends
+from aifabric.backends import (Target, build_targets_from_plan, cloud_chat,
                               ollama_stream, ollama_typed)
-from llmmesh.errors import BackendError
-from llmmesh.schemas import ChatCompletionRequest, ChatMessage
+from aifabric.errors import BackendError
+from aifabric.schemas import ChatCompletionRequest, ChatMessage
 
 
 # ------------------------------------------------------------------ fake httpx
@@ -77,7 +77,7 @@ def _fake_client(monkeypatch):
     _records["post_kwargs"].clear()
     _AsyncClient.post_resp = _Resp(json={"message": {"role": "assistant", "content": "hi"}})
     _AsyncClient.stream_resp = _Resp(lines=["data: {\n", "\n", "})"])
-    monkeypatch.setattr("llmmesh.backends.httpx.AsyncClient", _AsyncClient)
+    monkeypatch.setattr("aifabric.backends.httpx.AsyncClient", _AsyncClient)
     yield
 
 

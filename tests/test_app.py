@@ -3,8 +3,8 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from llmmesh.config import Models, PeerConfig, Settings, GatewayConfig
-from llmmesh.app import _RateLimiter, create_app
+from aifabric.config import Models, PeerConfig, Settings, GatewayConfig
+from aifabric.app import _RateLimiter, create_app
 
 
 def make_settings(bind="127.0.0.1", api_key=""):
@@ -67,7 +67,7 @@ def test_chat_routes_via_plan(monkeypatch):
               "model": "qwen3.5:9b", "choices": [{"index": 0, "message": {"role": "assistant", "content": "hi"}, "finish_reason": "stop"}]}
     async def fake_run_chat(targets, req, messages, registry):
         return canned, targets[0]
-    monkeypatch.setattr("llmmesh.app.run_chat", fake_run_chat)
+    monkeypatch.setattr("aifabric.app.run_chat", fake_run_chat)
     r = c.post("/v1/chat/completions", json={"messages": [{"role": "user", "content": "写个 quicksort"}]})
     assert r.status_code == 200
     assert r.json()["choices"][0]["message"]["content"] == "hi"
@@ -76,9 +76,9 @@ def test_chat_routes_via_plan(monkeypatch):
 def test_chat_stream_error_surface(monkeypatch):
     c = TestClient(create_app(make_settings()))
     async def fake_run_stream(targets, req, messages, registry):
-        raise __import__("llmmesh.errors", fromlist=["NoBackendAvailable"]).NoBackendAvailable("no backends")
+        raise __import__("aifabric.errors", fromlist=["NoBackendAvailable"]).NoBackendAvailable("no backends")
         yield None  # pragma: no cover
-    monkeypatch.setattr("llmmesh.app.run_stream", fake_run_stream)
+    monkeypatch.setattr("aifabric.app.run_stream", fake_run_stream)
     r = c.post("/v1/chat/completions", json={"messages": [{"role": "user", "content": "hi"}], "stream": True})
     assert r.status_code == 200
     assert "[DONE]" in r.text
@@ -182,7 +182,7 @@ def test_rate_limit_returns_429_after_cap(monkeypatch):
         return {"id": "x", "object": "chat.completion",
                 "choices": [{"index": 0, "message": {"role": "assistant", "content": "ok"},
                              "finish_reason": "stop"}]}, targets[0]
-    monkeypatch.setattr("llmmesh.app.run_chat", fake_run_chat)
+    monkeypatch.setattr("aifabric.app.run_chat", fake_run_chat)
     c = TestClient(create_app(s))
     assert c.post("/v1/chat/completions", json={"messages": [{"role": "user", "content": "a"}]}).status_code == 200
     assert c.post("/v1/chat/completions", json={"messages": [{"role": "user", "content": "b"}]}).status_code == 429
@@ -195,10 +195,10 @@ def test_chat_invalid_body_returns_400():
 
 
 def test_chat_no_backend_returns_503(monkeypatch):
-    from llmmesh.errors import NoBackendAvailable
+    from aifabric.errors import NoBackendAvailable
     async def fake_run_chat(targets, req, messages, registry):
         raise NoBackendAvailable("nothing")
-    monkeypatch.setattr("llmmesh.app.run_chat", fake_run_chat)
+    monkeypatch.setattr("aifabric.app.run_chat", fake_run_chat)
     c = TestClient(create_app(make_settings()))
     assert c.post("/v1/chat/completions", json={"messages": [{"role": "user", "content": "hi"}]}).status_code == 503
 
@@ -228,7 +228,7 @@ def test_system_prompt_prepended(monkeypatch):
         return {"id": "x", "object": "chat.completion",
                 "choices": [{"index": 0, "message": {"role": "assistant", "content": "ok"},
                              "finish_reason": "stop"}]}, targets[0]
-    monkeypatch.setattr("llmmesh.app.run_chat", fake_run_chat)
+    monkeypatch.setattr("aifabric.app.run_chat", fake_run_chat)
     c = TestClient(create_app(s))
     r = c.post("/v1/chat/completions", json={"messages": [{"role": "user", "content": "do it"}]})
     assert r.status_code == 200
@@ -245,7 +245,7 @@ def test_system_prompt_concats_existing_system(monkeypatch):
         return {"id": "x", "object": "chat.completion",
                 "choices": [{"index": 0, "message": {"role": "assistant", "content": "ok"},
                              "finish_reason": "stop"}]}, targets[0]
-    monkeypatch.setattr("llmmesh.app.run_chat", fake_run_chat)
+    monkeypatch.setattr("aifabric.app.run_chat", fake_run_chat)
     c = TestClient(create_app(s))
     c.post("/v1/chat/completions", json={"messages": [
         {"role": "system", "content": "ORIGINAL"}, {"role": "user", "content": "hi"}]})

@@ -1,10 +1,10 @@
-"""Command-line interface for llmmesh.
+"""Command-line interface for aifabric.
 
-    llmmesh serve   --config config.yaml    run the router (a symmetric peer)
-    llmmesh agent   --config config.yaml    run the lean telemetry agent (metrics port)
-    llmmesh peers   --config config.yaml    print which peers this node sees
-    llmmesh models  --config config.yaml    print the models this node can route to
-    llmmesh --version
+    aifabric serve   --config config.yaml    run the router (a symmetric peer)
+    aifabric agent   --config config.yaml    run the lean telemetry agent (metrics port)
+    aifabric peers   --config config.yaml    print which peers this node sees
+    aifabric models  --config config.yaml    print the models this node can route to
+    aifabric --version
 """
 from __future__ import annotations
 
@@ -80,8 +80,8 @@ def _cmd_models(args) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="llmmesh", description="decentralized peer-to-peer LLM cluster router")
-    p.add_argument("--version", action="version", version=f"llmmesh {__version__}")
+    p = argparse.ArgumentParser(prog="aifabric", description="decentralized peer-to-peer LLM cluster router")
+    p.add_argument("--version", action="version", version=f"aifabric {__version__}")
     sub = p.add_subparsers(dest="cmd")
 
     def common(sp, default_port):

@@ -2,8 +2,8 @@
 """peers 模块测试: 引导、解析、announce 合并、TTL 过期、健康回退、能力排序、快照。"""
 import time
 
-from llmmesh.config import Models, PeerConfig, Settings
-from llmmesh.peers import PeerRegistry
+from aifabric.config import Models, PeerConfig, Settings
+from aifabric.peers import PeerRegistry
 
 
 def make_settings():

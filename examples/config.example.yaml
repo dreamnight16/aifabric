@@ -1,5 +1,5 @@
 # =============================================================================
-# llmmesh — decentralized peer-to-peer AI cluster router (OpenAI-compatible)
+# aifabric — decentralized AI compute fabric (OpenAI-compatible)
 #
 # This is the ONLY shipped config file and is a GENERIC two-node template.
 # Copy it to your runtime location, fill in the values, and keep it out of
@@ -9,7 +9,7 @@
 #
 # Security rules enforced by the code:
 #   - gateway.bind_host other than 127.0.0.1 REQUIRES a non-empty gateway.api_key
-#     (or the LLMMESH_API_KEY env), else the node refuses to boot.
+#     (or the AIFABRIC_API_KEY env), else the node refuses to boot.
 #   - cluster_key authenticates /announce + /peers between peers. All members of
 #     one mesh must share the same value.
 #   - Cloud provider credentials come from the environment ONLY (api_key_env).
@@ -32,7 +32,7 @@ gateway:
   # Shared secret clients present via HTTP Bearer auth. REQUIRED off-loopback.
   api_key: <GATEWAY_API_KEY>
   # If api_key is left blank, it falls back to this env var at runtime.
-  api_key_env: LLMMESH_API_KEY
+  api_key_env: AIFABRIC_API_KEY
 
   # Comma-separated (or YAML list). "*" is fine for local tools.
   cors_origins: "*"
@@ -45,7 +45,7 @@ gateway:
 # and how OTHER nodes reach its services.
 #
 #   node_id        - stable id. If blank, one is generated and persisted to
-#                    .llmmesh-state.json so it survives restarts.
+#                    .aifabric-state.json so it survives restarts.
 #   name           - human label (hostname) shown in /v1/peers.
 #   address        - the host/IP others use to reach THIS node (no scheme). Use
 #                    a public IP, a hostname, or a Tailscale/ZeroTier alias —
@@ -57,7 +57,7 @@ gateway:
 # -----------------------------------------------------------------------------
 self:
   # Leave node_id blank (recommended): a UUID is generated once and persisted to
-  # .llmmesh-state.json so it survives restarts. Optionally pin your own.
+  # .aifabric-state.json so it survives restarts. Optionally pin your own.
   node_id: ""
   name: node-a
   address: <YOUR_REACHABLE_HOST>

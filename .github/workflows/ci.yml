@@ -27,4 +27,4 @@ jobs:
         run: ruff check .
 
       - name: Run tests with coverage
-        run: python -m pytest --cov=llmmesh --cov-fail-under=80 --cov-report=term-missing
+        run: python -m pytest --cov=aifabric --cov-fail-under=80 --cov-report=term-missing

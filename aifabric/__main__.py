@@ -1,4 +1,4 @@
-"""Allow ``python -m llmmesh`` as an alias for the CLI."""
+"""Allow ``python -m aifabric`` as an alias for the CLI."""
 import sys
 
 from .cli import main

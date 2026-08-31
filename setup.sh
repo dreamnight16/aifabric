@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# llmmesh — first-time developer setup
+# aifabric — first-time developer setup
 #
 # Usage: ./setup.sh
 #
@@ -13,7 +13,7 @@ cd "$(dirname "$0")"
 
 PYTHON_BIN="${PYTHON:-python3}"
 
-echo "=== llmmesh setup ==="
+echo "=== aifabric setup ==="
 
 # 1. Prerequisite: Python 3.10+
 command -v "$PYTHON_BIN" >/dev/null 2>&1 || {
@@ -35,7 +35,7 @@ fi
 source .venv/bin/activate
 
 # 3. Install the package in editable mode with dev dependencies.
-echo "Installing llmmesh (editable) with dev dependencies..."
+echo "Installing aifabric (editable) with dev dependencies..."
 python -m pip install --upgrade pip >/dev/null
 python -m pip install -e '.[dev]'
 
@@ -49,9 +49,9 @@ echo ""
 echo "Next steps:"
 echo "  source .venv/bin/activate"
 echo "  cp examples/config.example.yaml config.yaml   # then edit it"
-echo "  llmmesh serve       # start the router (gateway) on :4000"
-echo "  llmmesh agent       # start the per-node telemetry agent on :9888"
-echo "  llmmesh peers       # list peers the gateway knows about"
-echo "  llmmesh models      # list models across the mesh"
+echo "  aifabric serve       # start the router (gateway) on :4000"
+echo "  aifabric agent       # start the per-node telemetry agent on :9888"
+echo "  aifabric peers       # list peers the gateway knows about"
+echo "  aifabric models      # list models across the mesh"
 echo ""
 echo "Using Claude Code? CLAUDE.md has the full project context."

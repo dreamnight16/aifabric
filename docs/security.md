@@ -1,6 +1,6 @@
-# llmmesh Security Model
+# AIFabric Security Model
 
-llmmesh is a decentralized peer-to-peer AI cluster router. Every node is a
+AIFabric is a decentralized AI compute fabric. Every node is a
 **symmetric peer**: it runs local inference (Ollama), advertises its own GPU
 state, routes requests to itself or any available peer, fails over among peers
 then to cloud. Because a peer may be reachable, or actually bind, on a
@@ -9,7 +9,7 @@ payloads between hosts, security is not optional.
 
 This document is the canonical security contract. It describes the defaults
 shipped in `examples/config.example.yaml`, the invariants enforced by the
-runtime (`llmmesh serve` and `llmmesh agent`), and the guarantees the code owes
+runtime (`aifabric serve` and `aifabric agent`), and the guarantees the code owes
 to operators. Where this document and an implementation disagree, the tighter
 behavior wins.
 
@@ -93,7 +93,7 @@ The node-agent has **no** `/v1/announce` or `/v1/peers` endpoints — those peer
 
 ### 2.1 `trust_env=False` on ALL backends
 
-Every outbound HTTP client in llmmesh — the Ollama backend client, every cloud
+Every outbound HTTP client in aifabric — the Ollama backend client, every cloud
 provider client (Anthropic, DeepSeek, Kimi, and any `cloud.providers.*` entry),
 and every peer-federation client — is constructed with **proxy/trust
 environment variables disabled** (`trust_env=False` in the client session /
@@ -121,7 +121,7 @@ authoritative endpoint, never through a process-level proxy.
 - There is currently **no** per-provider `proxy` config field — a provider can
   be reached directly only. If an operator needs a proxy, they must provide it
   at a lower layer (e.g. a transparent gateway in front of the node) rather than
-  relying on the ambient `HTTP_PROXY`/`HTTPS_PROXY` environment, which llmmesh
+  relying on the ambient `HTTP_PROXY`/`HTTPS_PROXY` environment, which aifabric
   deliberately ignores.
 
 > **Checklist:** grep the transport construction. If any `httpx`/
@@ -162,7 +162,7 @@ from the environment or from a `.env` loaded at runtime, but `.env` is in
 
 ## 3. Information Disclosure / Topology Leak
 
-A key property of llmmesh is that a caller outside the cluster must not be able
+A key property of aifabric is that a caller outside the cluster must not be able
 to reconstruct the cluster topology, the hostnames, the hardware, or the
 backing model from a single API response. The external renderer is
 OpenAI-compatible and must stay that way.
@@ -173,7 +173,7 @@ Response fields that echo internal identifiers must be sanitized. In
 particular, any system fingerprint or provenance field must never begin with or
 contain the literal `gateway:` prefix or a value that discloses a gateway
 hostname/id. When a topology-agnostic fingerprint is required, use an opaque,
-non-identifying token (e.g. a short random nonce or a stable `llmmesh` version
+non-identifying token (e.g. a short random nonce or a stable `aifabric` version
 string), never a node id or hostname.
 
 ### 3.2 No `node:` / `backend:` fields
@@ -273,7 +273,7 @@ trust-authenticated overlay:
 - If the environment does not provide an authenticated, encrypted transport,
   treat any non-loopback bind as untrusted and back it with mTLS.
 
-> **Operational guidance:** llmmesh trusts the transport layer for
+> **Operational guidance:** aifabric trusts the transport layer for
 > confidentiality. It does not roll its own channel encryption. Protect the
 > cluster with mTLS or a private overlay; do not assume HTTP shields the
 > `cluster_key` or provider keys on an open network.
@@ -299,12 +299,12 @@ trust-authenticated overlay:
 
 ## 7. Threat Model and Not-Covered
 
-**llmmesh protects against:** unauthenticated access to the model surface;
+**aifabric protects against:** unauthenticated access to the model surface;
 unauthorized peers joining the cluster; leak of the cluster topology to external
 callers; ambient proxy or MITM interception of provider credentials; unbounded
 resource consumption; and disclosure of internal host/hardware identifiers.
 
-**llmmesh does not itself provide:** end-to-end encryption of payload content
+**aifabric does not itself provide:** end-to-end encryption of payload content
 (see §5.2), web-application firewall / prompt-injection filtering on model
 output, or per-user authorization granularity beyond a single shared gateway
 `api_key`. Those are the operator's responsibility at the deployment boundary.

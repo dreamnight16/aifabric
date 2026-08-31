@@ -73,7 +73,7 @@ def create_agent_app(settings: Settings) -> FastAPI:
             )
         yield
 
-    app = FastAPI(title="llmmesh node-agent", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="aifabric node-agent", version="0.1.0", lifespan=lifespan)
 
     @app.get("/health")
     def health():

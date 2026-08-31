@@ -1,17 +1,17 @@
 # =============================================================================
-# llmmesh.ps1  —  Convenience launcher for `llmmesh serve`
+# aifabric.ps1  —  Convenience launcher for `aifabric serve`
 # =============================================================================
 #
 # PURPOSE
 #   A thin, machine-agnostic wrapper that:
 #     1) sets NO_PROXY for localhost + the overlay/loopback fabric, and
-#     2) runs `python -m llmmesh serve` from this file's own directory,
+#     2) runs `python -m aifabric serve` from this file's own directory,
 #        preferring a local virtualenv if one exists.
 #
 # PROXY BYPASS — READ THIS FIRST
 #   The NO_PROXY mutation below is a CONVENIENCE ONLY, and it is deliberately
 #   paper-thin. The real proxy-bypass belongs in the CODE, not in this file:
-#   every HTTP client in llmmesh (backends, the node-agent, the gateway's
+#   every HTTP client in aifabric (backends, the node-agent, the gateway's
 #   outbound calls) must be built with `trust_env=False` so a user's ambient
 #   HTTP(S)_PROXY / NO_PROXY environment can never hijack in-cluster traffic
 #   (loopback, peers, announce/metrics/health endpoints). This wrapper only
@@ -49,7 +49,7 @@ $Python = if ($VenvPython) { $VenvPython } else { 'python' }
 
 # --- Proxy bypass for localhost + overlay/loopback ---------------------------
 # Convenience only (see the comment block above). NOT the authoritative fix;
-# the authoritative bypass is trust_env=False inside the llmmesh code.
+# the authoritative bypass is trust_env=False inside the aifabric code.
 $ByPass = @(
     'localhost',
     '127.0.0.1',
@@ -69,10 +69,10 @@ $Merged = (@($Existing + $ByPass) | Select-Object -Unique) -join ','
 $env:NO_PROXY = $Merged
 $env:no_proxy  = $Merged
 
-Write-Host "[llmmesh] launching gateway from $Root"
-Write-Host "[llmmesh] python     : $Python"
-Write-Host "[llmmesh] NO_PROXY   : $Merged"
+Write-Host "[aifabric] launching gateway from $Root"
+Write-Host "[aifabric] python     : $Python"
+Write-Host "[aifabric] NO_PROXY   : $Merged"
 
 # --- Run the gateway ---------------------------------------------------------
-& $Python -m llmmesh serve
+& $Python -m aifabric serve
 exit $LASTEXITCODE

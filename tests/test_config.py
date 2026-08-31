@@ -2,7 +2,7 @@
 """config 模块测试: 加载、node_id 持久化、cors 拆分、cloud.enabled 门控、resolve_api_key。"""
 from pathlib import Path
 
-from llmmesh.config import (
+from aifabric.config import (
     CloudConfig, CloudProvider, GatewayConfig, PeerConfig, Settings,
     load_settings, resolve_api_key,
 )
@@ -29,7 +29,7 @@ def test_cors_comma_string_split():
 
 
 def test_node_id_generated_and_persisted(tmp_path, monkeypatch):
-    monkeypatch.setenv("LLMMESH_STATE", str(tmp_path / "st.json"))
+    monkeypatch.setenv("AIFABRIC_STATE", str(tmp_path / "st.json"))
     s = load_settings(None)          # no config -> built-in defaults
     assert s.self.node_id
     s2 = load_settings(None)         # second load reuses persisted id

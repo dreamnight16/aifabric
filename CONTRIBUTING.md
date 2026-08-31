@@ -1,6 +1,6 @@
-# Contributing to llmmesh
+# Contributing to AIFabric
 
-Thanks for contributing to **llmmesh** — a decentralized, peer-to-peer AI cluster router that speaks the OpenAI API. Every node is a symmetric peer: it runs local Ollama inference, advertises its own GPU state through a node-agent, routes requests to itself or any available peer, fails over among peers, then to cloud providers.
+Thanks for contributing to **AIFabric** — a decentralized AI compute fabric that pools your scattered local GPUs into one OpenAI-compatible endpoint. It is modality-agnostic by design; the implemented payload today is text LLM inference. Every node is a symmetric peer: it runs local Ollama inference, advertises its own GPU state through a node-agent, routes requests to itself or any available peer, fails over among peers, then to cloud providers.
 
 This guide covers environment setup, tooling, testing, how to extend the codebase (backends and classifier locales), and commit conventions.
 
@@ -9,8 +9,8 @@ This guide covers environment setup, tooling, testing, how to extend the codebas
 ## Project layout
 
 ```
-llmmesh/
-├── llmmesh/              # The router/gateway package
+aifabric/
+├── aifabric/              # The router/gateway package
 │   ├── config.py         # YAML config loading + validation
 │   ├── peers.py          # Peer discovery + health tracking
 │   ├── routing.py        # Peer selection + failover ordering
@@ -22,7 +22,7 @@ llmmesh/
 │   ├── gpu.py            # GPU state reading (local nvidia-smi probe + hysteresis)
 │   ├── app.py            # FastAPI factory for the router peer (`create_app`)
 │   ├── agent.py          # Per-node telemetry/metrics daemon (`create_agent_app`)
-│   └── cli.py            # `llmmesh` CLI entrypoint (`serve`/`agent`/`peers`/`models`)
+│   └── cli.py            # `aifabric` CLI entrypoint (`serve`/`agent`/`peers`/`models`)
 ├── examples/
 │   ├── config.single-node.yaml  # loopback, no auth — quickest to try
 │   └── config.example.yaml      # full two-node template (placeholders)
@@ -31,7 +31,7 @@ llmmesh/
 
 The two processes and their surface:
 
-- **Gateway** (default bind `127.0.0.1:4000`), CLI: `llmmesh serve`
+- **Gateway** (default bind `127.0.0.1:4000`), CLI: `aifabric serve`
   - Public endpoints:
     - `POST /v1/chat/completions`
     - `POST /v1/completions`
@@ -40,11 +40,11 @@ The two processes and their surface:
     - `GET  /status`
     - `GET  /v1/peers`
     - `POST /v1/announce`
-- **Node-agent** (default bind `127.0.0.1:9888`), CLI: `llmmesh agent`
+- **Node-agent** (default bind `127.0.0.1:9888`), CLI: `aifabric agent`
   - Public endpoints:
     - `GET  /metrics` (per-node telemetry; `cluster_key`-gated)
     - `GET  /health`
-- **Read-only CLI**: `llmmesh peers`, `llmmesh models`
+- **Read-only CLI**: `aifabric peers`, `aifabric models`
 
 ---
 
@@ -59,8 +59,8 @@ The two processes and their surface:
 ### Install
 
 ```bash
-git clone <your-fork-url> llmmesh
-cd llmmesh
+git clone <your-fork-url> aifabric
+cd aifabric
 
 # Create a virtual environment (uv)
 uv venv && uv pip install -e ".[dev]"
@@ -73,10 +73,10 @@ pip install -e ".[dev]"
 
 ### Configure
 
-llmmesh reads one YAML config file. Copy a shipped template before running anything:
+aifabric reads one YAML config file. Copy a shipped template before running anything:
 
 ```bash
-cp examples/config.example.yaml llmmesh.yaml
+cp examples/config.example.yaml aifabric.yaml
 ```
 
 The gateway **requires an `api_key` whenever it binds to a non-loopback address**. The default bind host is `127.0.0.1`, which is loopback and does **not** require a key — but for any non-loopback bind you must set `gateway.api_key` or startup will refuse to bind. Similarly, `cluster_key` authenticates `/v1/announce` and `/v1/peers`; set a strong value on any multi-node cluster.
@@ -93,35 +93,35 @@ Each cloud provider in `cloud.providers` names its credential via `api_key_env`.
 
 ```bash
 # Start the router/gateway
-llmmesh serve
+aifabric serve
 
 # Start the per-node announce/metrics daemon
-llmmesh agent
+aifabric agent
 
 # Inspect the mesh
-llmmesh peers
-llmmesh models
+aifabric peers
+aifabric models
 ```
 
 ---
 
 ## Linting & formatting
 
-llmmesh uses **ruff** and **black** (plus **isort**). All are configured in
+aifabric uses **ruff** and **black** (plus **isort**). All are configured in
 `pyproject.toml` and enforced in CI.
 
 ```bash
 # Run the full stack across the repo
 ruff check .
 ruff format --check .
-black --check llmmesh tests
-isort --check-only llmmesh tests
+black --check aifabric tests
+isort --check-only aifabric tests
 
 # Apply everything
 ruff check --fix .
 ruff format .
-black llmmesh tests
-isort llmmesh tests
+black aifabric tests
+isort aifabric tests
 ```
 
 Recommended order: **isort → black → ruff**. All three are configured in
@@ -138,7 +138,7 @@ The test suite runs on **pytest**.
 pytest
 
 # With coverage (aim for >= 80%)
-pytest --cov=llmmesh --cov-fail-under=80
+pytest --cov=aifabric --cov-fail-under=80
 
 # A single module
 pytest tests/test_routing.py
@@ -153,7 +153,7 @@ Follow the **AAA** (Arrange–Act–Assert) pattern and write tests first (TDD) 
 
 ## How to add a provider / backend
 
-Backends live in `llmmesh/backends.py`. A backend turns a normalized request (from `llmmesh/schemas.py`) into a completion from one concrete provider. Adding one is a four-step change:
+Backends live in `aifabric/backends.py`. A backend turns a normalized request (from `aifabric/schemas.py`) into a completion from one concrete provider. Adding one is a four-step change:
 
 ### 1. Add a config entry
 
@@ -179,10 +179,10 @@ an inline `api_key` is deliberately ignored.
 
 ### 2. Register the backend adapter
 
-In `llmmesh/backends.py`, subclass or factor the provider logic so it:
+In `aifabric/backends.py`, subclass or factor the provider logic so it:
 
 - Takes `(model, messages, **params)` and returns a completion result.
-- Raises a typed error from `llmmesh/errors.py` (so routing/failover can distinguish a retryable outage from a hard request error).
+- Raises a typed error from `aifabric/errors.py` (so routing/failover can distinguish a retryable outage from a hard request error).
 - Does **not** take the API key as an argument — read it from the environment using the provider's `api_key_env` value. Never accept or log a key in the request path.
 
 Register the new backend under the `kind` you declared in config (existing kinds typically include `ollama` for peers and the cloud `kind`s such as `openai`/`anthropic`-family). Map the config entry to the adapter in the backend lookup function.
@@ -203,14 +203,14 @@ If the provider should be part of the peer→cloud failover chain, add it to `cl
 
 ## How to add a classifier locale
 
-> **Implementation status.** The shipped classifier (`llmmesh/classify.py`)
+> **Implementation status.** The shipped classifier (`aifabric/classify.py`)
 > uses **built-in** Chinese + English keyword lists and does **not** read
 > `classify.locale` or `classify.keyword_file` yet — those config fields exist in
 > the schema but are inert. The steps below describe the *intended* pluggable
 > locale mechanism, which is **not yet implemented**. Treat them as design
 > intent; where they conflict with the code, the code wins.
 
-`llmmesh/classify.py` decides which locale/request-classification rules apply to an incoming request. The selection is driven by `classify.locale` and `classify.keyword_file` in the config.
+`aifabric/classify.py` decides which locale/request-classification rules apply to an incoming request. The selection is driven by `classify.locale` and `classify.keyword_file` in the config.
 
 ```yaml
 classify:
@@ -220,7 +220,7 @@ classify:
 
 ### 1. Create the keyword file
 
-Add a JSON file with the keyword lists for the new locale (e.g. `llmmesh/locales/fr.json`):
+Add a JSON file with the keyword lists for the new locale (e.g. `aifabric/locales/fr.json`):
 
 ```json
 {
@@ -237,7 +237,7 @@ Rules live in a granular schema: a `locale` identifier and a map of task keys to
 
 ### 2. Register the locale
 
-`llmmesh/classify.py` keeps a registry of locales. Add an entry mapping your locale id (`"fr"`) to the loader and the default keyword list. If the classifier reads the keyword file directly from config (`classify.keyword_file`), provide the path in the example config and to the classifier's default set.
+`aifabric/classify.py` keeps a registry of locales. Add an entry mapping your locale id (`"fr"`) to the loader and the default keyword list. If the classifier reads the keyword file directly from config (`classify.keyword_file`), provide the path in the example config and to the classifier's default set.
 
 ### 3. Referenced from config
 
@@ -255,7 +255,7 @@ Add tests in `tests/test_classify.py`:
 
 ## Commit conventions
 
-llmmesh uses **Conventional Commits**. The prefix must be one of:
+aifabric uses **Conventional Commits**. The prefix must be one of:
 
 ```
 feat   A new feature

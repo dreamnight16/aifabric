@@ -1,10 +1,10 @@
 # Peer Discovery
 
-This document describes how llmmesh discovers, tracks, and expires peers — the
+This document describes how aifabric discovers, tracks, and expires peers — the
 `PeerRegistry`, the `/v1/announce` and `/v1/peers` wire protocol, and the
 operational recipes for growing a cluster and bootstrapping a closed network.
 
-llmmesh is a decentralized mesh: there is no coordinator. Each node is a
+aifabric is a decentralized mesh: there is no coordinator. Each node is a
 symmetric peer that runs a local Ollama backend, advertises its own GPU state
 via a node-agent, and routes requests either to itself or to any known peer.
 Discovery is the gossip glue that lets the mesh stay in agreement without any
@@ -110,7 +110,7 @@ signal; the next acceptable announce re-inserts it automatically.
 
 ## 2. Wire Protocol: `/v1/announce`
 
-Every node's router maintenance loop (in `llmmesh serve`) pushes its own
+Every node's router maintenance loop (in `aifabric serve`) pushes its own
 self-report to each seed peer (and any `discovery.broadcast_to` target) via
 `POST /v1/announce`. Any node also exposes the same `/v1/announce` endpoint to
 **receive** a peer's self-report — so a brand-new node learns about you the
@@ -400,10 +400,10 @@ discovery:
 ollama pull llama3.1:8b
 
 # 2. Start the node-agent (per-node telemetry daemon)
-llmmesh agent --config ./config.example.yaml
+aifabric agent --config ./config.example.yaml
 
 # 3. Start the gateway/router
-llmmesh serve --config ./config.example.yaml
+aifabric serve --config ./config.example.yaml
 ```
 
 On the first `announce_interval_s` tick (≤30 s), `node-c` pushes its
@@ -416,7 +416,7 @@ coordinator.
 
 ```bash
 # From node-c — should list node-a and node-b as "alive"
-llmmesh peers
+aifabric peers
 
 # From node-a — should now list node-c
 curl -H "Authorization: Bearer replicated-secret" \

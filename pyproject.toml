@@ -3,12 +3,12 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "llmmesh"
+name = "aifabric"
 version = "0.1.0"
-description = "A decentralized peer-to-peer AI cluster router with an OpenAI-compatible API"
+description = "A decentralized AI compute fabric that pools your scattered GPUs into one OpenAI-compatible endpoint"
 readme = "README.md"
 license = "MIT"
-authors = [{ name = "llmmesh authors" }]
+authors = [{ name = "AIFabric authors" }]
 keywords = ["llm", "ollama", "router", "p2p", "mesh", "openai", "gateway"]
 classifiers = [
     "Development Status :: 3 - Alpha",
@@ -45,18 +45,18 @@ dev = [
 ]
 
 [project.scripts]
-llmmesh = "llmmesh.cli:main"
+aifabric = "aifabric.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/llmmesh/llmmesh"
-Repository = "https://github.com/llmmesh/llmmesh"
+Homepage = "https://github.com/dreamnight16/aifabric"
+Repository = "https://github.com/dreamnight16/aifabric"
 
 [tool.hatch.build.targets.wheel]
-packages = ["llmmesh"]
+packages = ["aifabric"]
 
 [tool.hatch.build.targets.sdist]
 include = [
-    "llmmesh",
+    "aifabric",
     "tests",
     "examples",
     "docs",
@@ -76,7 +76,7 @@ exclude = [
     ".pytest_cache",
     ".coverage",
     ".coverage.*",
-    "**/.llmmesh-state.json",
+    "**/.aifabric-state.json",
     ".env",
 ]
 

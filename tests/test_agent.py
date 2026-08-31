@@ -6,8 +6,8 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.requests import Request
 
-from llmmesh.agent import _check_cluster, create_agent_app, gpu_info
-from llmmesh.config import GatewayConfig, Models, PeerConfig, Settings
+from aifabric.agent import _check_cluster, create_agent_app, gpu_info
+from aifabric.config import GatewayConfig, Models, PeerConfig, Settings
 
 
 def make_settings(cluster_key="agent-secret"):
@@ -61,7 +61,7 @@ def test_metrics_requires_cluster_key():
 
 def test_metrics_no_cluster_key_configured_open(monkeypatch):
     s = make_settings(cluster_key="")
-    monkeypatch.setattr("llmmesh.agent.gpu_info", lambda: {"name": "x", "util": 1})
+    monkeypatch.setattr("aifabric.agent.gpu_info", lambda: {"name": "x", "util": 1})
     c = TestClient(create_agent_app(s))
     r = c.get("/metrics")
     assert r.status_code == 200
@@ -73,7 +73,7 @@ def test_metrics_no_cluster_key_configured_open(monkeypatch):
 def test_metrics_wraps_gpu_none():
     """When nvidia-smi isn't present the agent must report ok=False, not crash."""
     monkeypatch = pytest.MonkeyPatch()
-    monkeypatch.setattr("llmmesh.agent.gpu_info", lambda: None)
+    monkeypatch.setattr("aifabric.agent.gpu_info", lambda: None)
     try:
         c = TestClient(create_agent_app(make_settings()))
         r = c.get("/metrics", headers={"x-cluster-key": "agent-secret"})
@@ -106,7 +106,7 @@ def test_check_cluster_nonloopback_no_key_raises():
     """Fail-closed: a non-loopback agent with no cluster_key rejects every probe."""
     s = Settings(gateway=GatewayConfig(bind_host="0.0.0.0"),
                  self=PeerConfig(name="node-a", node_id="AAA", address="127.0.0.1", cluster_key=""))
-    with pytest.raises(__import__("llmmesh.errors", fromlist=["AuthenticationRequired"]).AuthenticationRequired):
+    with pytest.raises(__import__("aifabric.errors", fromlist=["AuthenticationRequired"]).AuthenticationRequired):
         _check_cluster(s, Request(_scope()))
 
 
@@ -114,7 +114,7 @@ def test_check_cluster_wrong_key_rejected():
     """Timing-safe compare: a mismatched x-cluster-key must be rejected."""
     s = make_settings(cluster_key="real-secret")
     req = Request(_scope(headers=[(b"x-cluster-key", b"wrong")]))
-    with pytest.raises(__import__("llmmesh.errors", fromlist=["AuthenticationRequired"]).AuthenticationRequired):
+    with pytest.raises(__import__("aifabric.errors", fromlist=["AuthenticationRequired"]).AuthenticationRequired):
         _check_cluster(s, req)
 
 

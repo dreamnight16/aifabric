@@ -1,4 +1,4 @@
-"""Decentralized configuration for llmmesh.
+"""Decentralized configuration for aifabric.
 
 A node is a symmetric peer. Its identity, its own capabilities (models it can
 serve locally, GPU thresholds, ports others reach it on) live under ``self``;
@@ -108,7 +108,7 @@ class GatewayConfig(BaseModel):
     bind_host: str = "127.0.0.1"
     port: int = 4000
     api_key: str = ""                     # "" => refuse non-loopback bind (security)
-    api_key_env: str = "LLMMESH_API_KEY"  # env lookup fallback
+    api_key_env: str = "AIFABRIC_API_KEY"  # env lookup fallback
     cors_origins: List[str] = Field(default_factory=lambda: ["*"])
     extra_system_prompt: str = ""
     max_request_tokens: Optional[int] = None
@@ -196,7 +196,7 @@ def resolve_api_key(provider: CloudProvider) -> str:
 # ------------------------------------------------------------------ loading
 def _state_path() -> Path:
     # Read the env at call time (not import time) so tests/runtime can override.
-    return Path(os.getenv("LLMMESH_STATE") or ".llmmesh-state.json").resolve()
+    return Path(os.getenv("AIFABRIC_STATE") or ".aifabric-state.json").resolve()
 
 
 def _ensure_node_id(settings: Settings) -> Settings:
@@ -204,7 +204,7 @@ def _ensure_node_id(settings: Settings) -> Settings:
 
     A node_id must survive restarts (peers map you by it). If the config doesn't
     pin one, we generate a UUID once and persist it to a small state file (from
-    LLMMESH_STATE env, else ./.llmmesh-state.json), so the same node always
+    AIFABRIC_STATE env, else ./.aifabric-state.json), so the same node always
     advertises the same id.
     """
     if settings.self.node_id:
@@ -231,7 +231,7 @@ def _ensure_node_id(settings: Settings) -> Settings:
 def load_settings(path: Optional[str] = None) -> Settings:
     """Load Settings from a YAML/JSON config, env vars, or defaults.
 
-    Resolution order: explicit ``path`` → ``LLMMESH_CONFIG`` env → an existing
+    Resolution order: explicit ``path`` → ``AIFABRIC_CONFIG`` env → an existing
     ``config.yaml``/``config.yml``/``config.json`` in the cwd → built-in defaults.
     Secrets (api_key / cluster_key / cloud keys) are NOT required here; they are
     resolved lazily from env at use time so nothing secret lands on disk.
@@ -245,7 +245,7 @@ def load_settings(path: Optional[str] = None) -> Settings:
     except Exception:
         pass  # python-dotenv missing is non-fatal; secrets then come from os.environ
 
-    path = path or os.getenv("LLMMESH_CONFIG", "")
+    path = path or os.getenv("AIFABRIC_CONFIG", "")
     if not path:
         path = _find_config()
     data: Dict = {}

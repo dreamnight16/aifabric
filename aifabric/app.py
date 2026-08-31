@@ -1,4 +1,4 @@
-"""FastAPI application factory for a single llmmesh node.
+"""FastAPI application factory for a single aifabric node.
 
 A node is a symmetric peer: it serves local inference, advertises its GPU
 state, routes a request to itself or any available peer, fails over then to the
@@ -15,7 +15,7 @@ Endpoints (OpenAI-compatible where it matters):
   GET  /v1/metrics            — JSON gauges for monitoring
 
 Security: binds to 127.0.0.1 by default. Binding to a network / tailnet
-interface REQUIRES an api_key (resolved from config or the LLMMESH_API_KEY
+interface REQUIRES an api_key (resolved from config or the AIFABRIC_API_KEY
 env). Peers must present the ``cluster_key`` to announce themselves or read
 ``/v1/peers``. Responses carry no topology markers.
 """
@@ -46,7 +46,7 @@ from .routing import build_targets, finalize_plan
 from .schemas import ChatCompletionRequest, CompletionRequest
 from .common import LOCAL_HOSTS
 
-log = logging.getLogger("llmmesh")
+log = logging.getLogger("aifabric")
 
 # Reject oversized request bodies up front (413). An attacker shouldn't be able
 # to stream a multi-hundred-MB body into our router and exhaust RAM/CPU before
@@ -146,7 +146,7 @@ def create_app(
     gpu_monitor: Optional[LocalGpuMonitor] = None,
     maintenance: bool = True,
 ) -> FastAPI:
-    """Build a FastAPI app for one llmmesh node. Pure factory — no globals."""
+    """Build a FastAPI app for one aifabric node. Pure factory — no globals."""
     registry = registry or PeerRegistry(settings)
     gpu_monitor = gpu_monitor or LocalGpuMonitor(local_gpu_threshold(settings))
     limiter = _RateLimiter(settings.routing.rate_per_minute)
@@ -158,12 +158,12 @@ def create_app(
         if host not in LOCAL_HOSTS and not settings.gateway.resolved_api_key():
             raise RuntimeError(
                 f"refusing to bind to {host}: non-loopback bind requires an api_key "
-                "(set gateway.api_key or the LLMMESH_API_KEY env)"
+                "(set gateway.api_key or the AIFABRIC_API_KEY env)"
             )
         task = None
         if maintenance:
             task = asyncio.create_task(_maintenance(settings, registry, gpu_monitor))
-        log.info("llmmesh node up — self=%s bind=%s:%s peers=%s",
+        log.info("aifabric node up — self=%s bind=%s:%s peers=%s",
                  registry.self_id, host, settings.gateway.port, len(settings.peers))
         try:
             yield
@@ -175,7 +175,7 @@ def create_app(
                 except asyncio.CancelledError:
                     pass
 
-    app = FastAPI(title="llmmesh", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="aifabric", version="0.1.0", lifespan=lifespan)
     if settings.gateway.cors_origins:
         app.add_middleware(CORSMiddleware, allow_origins=settings.gateway.cors_origins,
                            allow_methods=["*"], allow_headers=["*"], expose_headers=["*"])

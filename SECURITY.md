@@ -1,6 +1,6 @@
 # Security Policy
 
-llmmesh is **Alpha** software. Its peer-to-peer routing, announce/peers control
+aifabric is **Alpha** software. Its peer-to-peer routing, announce/peers control
 plane, and cloud delegation are under active development and have not been
 hardened for adversarial multi-tenant use. The detailed security model lives in
 [docs/security.md](docs/security.md); this file is the reporting policy.
@@ -18,7 +18,7 @@ give attackers a head start.
 
 - **Preferred:** open a **private security advisory** on the repository
   (GitHub → Security → "Report a vulnerability",
-  <https://github.com/llmmesh/llmmesh/security/advisories/new>). Private
+  <https://github.com/dreamnight16/aifabric/security/advisories/new>). Private
   advisories are only visible to you and the maintainers.
 - **If private advisories are not enabled**, or for immediate contact, send a
   report to the project maintainers by email so a fix can be coordinated before
@@ -26,7 +26,7 @@ give attackers a head start.
 
 Please include, where possible:
 
-- The component / endpoint / module and llmmesh version.
+- The component / endpoint / module and aifabric version.
 - Steps to reproduce (a minimal config.yaml + request body is ideal).
 - Whether the issue could be triggered by an untrusted peer or only by a
   `cluster_key` holder.
@@ -43,7 +43,7 @@ window; in exchange we will make every effort to confirm, fix, and credit you.
 
 ## Scope: use on trusted networks only
 
-llmmesh does **not** provide end-to-end encryption. `cluster_key` and provider
+aifabric does **not** provide end-to-end encryption. `cluster_key` and provider
 credentials are carried in plaintext HTTP headers, and peers may bind on
 non-loopback interfaces.
 

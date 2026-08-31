@@ -19,7 +19,7 @@ gateway.log
 
 # Per-node local state (advertised identity / state files)
 node_*.local.json
-.llmmesh-state.json
+.aifabric-state.json
 
 # Local runtime data
 data/

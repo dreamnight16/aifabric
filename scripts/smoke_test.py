@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Generic smoke test for a running llmmesh gateway.
+"""Generic smoke test for a running aifabric gateway.
 
 Usage:
     python scripts/smoke_test.py
 
-The gateway base URL is configurable via the LLMMESH_BASE_URL environment
-variable (default: http://127.0.0.1:4000). An optional LLMMESH_API_KEY
+The gateway base URL is configurable via the AIFABRIC_BASE_URL environment
+variable (default: http://127.0.0.1:4000). An optional AIFABRIC_API_KEY
 environment variable is sent as a bearer token when present.
 
 Checks:
@@ -23,15 +23,15 @@ import urllib.error
 import urllib.request
 
 DEFAULT_BASE_URL = "http://127.0.0.1:4000"
-REQUEST_TIMEOUT = float(os.environ.get("LLMMESH_TIMEOUT", "30"))
+REQUEST_TIMEOUT = float(os.environ.get("AIFABRIC_TIMEOUT", "30"))
 
 
 def base_url() -> str:
-    return os.environ.get("LLMMESH_BASE_URL", DEFAULT_BASE_URL).rstrip("/")
+    return os.environ.get("AIFABRIC_BASE_URL", DEFAULT_BASE_URL).rstrip("/")
 
 
 def api_key() -> str | None:
-    key = os.environ.get("LLMMESH_API_KEY", "").strip()
+    key = os.environ.get("AIFABRIC_API_KEY", "").strip()
     return key or None
 
 
@@ -82,7 +82,7 @@ def check_models() -> None:
     if status == 401:
         raise AssertionError(
             "/v1/models returned 401 — this gateway requires auth; set "
-            "LLMMESH_API_KEY to the configured gateway.api_key"
+            "AIFABRIC_API_KEY to the configured gateway.api_key"
         )
     if status != 200:
         raise AssertionError(f"/v1/models expected 200, got {status}")
@@ -94,7 +94,7 @@ def check_chat() -> None:
     # "auto" routes by task classification to the node's own default model, so
     # this works without knowing a model id in advance. Sending null would be a
     # pydantic validation error (model: str), so never pass None.
-    model = os.environ.get("LLMMESH_MODEL") or "auto"
+    model = os.environ.get("AIFABRIC_MODEL") or "auto"
     payload = {
         "model": model,
         "messages": [{"role": "user", "content": "ping"}],

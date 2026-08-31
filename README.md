@@ -1,21 +1,33 @@
-# llmmesh
+# AIFabric
 
-**A decentralized, peer-to-peer AI cluster router with an OpenAI-compatible API.**
+**A decentralized AI compute fabric — pool your scattered GPUs into one
+OpenAI-compatible endpoint.**
 
-llmmesh turns a loose collection of individual machines — each running local LLM
-inference — into a single logical OpenAI endpoint. There is no central
-coordinator and no control plane: every machine is a *symmetric peer*. Peers
-advertise their own GPU and model state, learn about each other dynamically, and
-cooperatively route each request to whichever node can best answer it. If a
-peer is busy or unreachable, the request fails over to the next healthy peer,
-and finally to a cloud provider.
+AIFabric turns a loose collection of individual machines — each running local
+inference — into a single logical endpoint. There is no central coordinator and
+no control plane: every machine is a *symmetric peer*. Peers advertise their own
+GPU and model state, learn about each other dynamically, and cooperatively route
+each request to whichever node can best answer it. If a peer is busy or
+unreachable, the request fails over to the next healthy peer, and finally to a
+cloud provider.
 
 Point any OpenAI-compatible client at one node and it can transparently use the
-compute of the whole mesh.
+compute of the whole fabric.
+
+## What it is, and what it isn't
+
+- **Modality-agnostic fabric.** The peer-discovery, routing, and failover layers
+  don't care what a payload is — they move *compute* around. The **first (and, as
+  of `0.1.0`, only) implemented payload is text LLM inference** via Ollama and
+  OpenAI-compatible cloud providers. Add an image, embedding, or speech backend
+  and the same fabric carries it — but that is future work, not a live feature.
+- **Not an inference engine.** AIFabric doesn't serve models itself; it routes to
+  the Ollama and cloud backends sitting behind each node.
+- **Not a hub.** There is no controller. Every node is a peer.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
-[![CI](https://github.com/llmmesh/llmmesh/actions/workflows/ci.yml/badge.svg)](https://github.com/llmmesh/llmmesh/actions/workflows/ci.yml)
+[![CI](https://github.com/dreamnight16/aifabric/actions/workflows/ci.yml/badge.svg)](https://github.com/dreamnight16/aifabric/actions/workflows/ci.yml)
 
 ---
 
@@ -24,7 +36,7 @@ compute of the whole mesh.
 - **Pool scattered GPUs.** Model farms that would otherwise sit idle behind a
   single app now form one shared, routable cluster.
 - **OpenAI-compatible.** Works with the SDKs, libraries, and tools you already
-  use. Drop `llmmesh` into an existing `base_url` slot.
+  use. Drop `aifabric` into an existing `base_url` slot.
 - **Local-first & private.** Your prompts stay on your own hardware until you
   explicitly delegate to a peer or to the cloud.
 - **Resilient.** Advertised peers are continuously health-checked; routing
@@ -36,12 +48,12 @@ compute of the whole mesh.
 ## Quickstart
 
 Requires Python 3.10+ and a local [Ollama](https://ollama.com) instance on each
-node that will serve inference.
+node that will serve inference (the text-LLM payload).
 
 ```bash
 # 1. Install the package (editable, from the repo root)
-git clone https://github.com/llmmesh/llmmesh.git
-cd llmmesh
+git clone https://github.com/dreamnight16/aifabric.git
+cd aifabric
 pip install -e .
 
 # 2. Create your node config
@@ -54,27 +66,27 @@ cp examples/config.single-node.yaml config.yaml
 # `gateway.api_key`, and `self.cluster_key` — see examples/config.example.yaml.
 
 # 3. Start the gateway (the router / OpenAI endpoint) on this node
-llmmesh serve
+aifabric serve
 
 # 4. On EVERY node that should join the mesh, run the agent (announce + metrics daemon)
-llmmesh agent
+aifabric agent
 ```
 
-`llmmesh serve` binds the OpenAI-compatible gateway on `127.0.0.1:4000` by
-default. `llmmesh agent` starts the per-node telemetry daemon on
+`aifabric serve` binds the OpenAI-compatible gateway on `127.0.0.1:4000` by
+default. `aifabric agent` starts the per-node telemetry daemon on
 `127.0.0.1:9888` (its `/metrics` is what peers probe for GPU/load). The
 gateway's maintenance loop is what actually announces this node to its seed
-peers, so running `llmmesh serve` on a second machine is enough to make it a
+peers, so running `aifabric serve` on a second machine is enough to make it a
 discoverable peer (see [The peer model](#the-peer-model)).
 
 ### CLI reference
 
 | Command | Purpose |
 |---------|---------|
-| `llmmesh serve` | Run the router/gateway on this node |
-| `llmmesh agent` | Run the per-node announce/metrics daemon on this node |
-| `llmmesh peers` | List peers the gateway currently knows about |
-| `llmmesh models` | List models available across the mesh |
+| `aifabric serve` | Run the router/gateway on this node |
+| `aifabric agent` | Run the per-node announce/metrics daemon on this node |
+| `aifabric peers` | List peers the gateway currently knows about |
+| `aifabric models` | List models available across the mesh |
 
 ---
 
@@ -83,10 +95,10 @@ discoverable peer (see [The peer model](#the-peer-model)).
 Every node is identical in role — there is no designated "hub". A node runs two
 processes:
 
-1. **The gateway** (`llmmesh serve`, port `:4000`) — exposes the OpenAI API,
+1. **The gateway** (`aifabric serve`, port `:4000`) — exposes the OpenAI API,
    classifies requests, builds a routing plan, dispatches to a target, and
    handles failover.
-2. **The node agent** (`llmmesh agent`, port `:9888`) — a per-node telemetry
+2. **The node agent** (`aifabric agent`, port `:9888`) — a per-node telemetry
    daemon that answers peer probes: its `/metrics` reports the node's GPU
    utilization/VRAM and the models it serves.
 
@@ -154,8 +166,8 @@ classify:
 Then talk to it exactly as you would to OpenAI:
 
 ```bash
-llmmesh serve
-llmmesh agent
+aifabric serve
+aifabric agent
 ```
 
 ```bash
@@ -167,7 +179,7 @@ curl http://127.0.0.1:4000/v1/chat/completions \
   }'
 ```
 
-`model: "auto"` (the default) lets llmmesh pick the model. Request with
+`model: "auto"` (the default) lets aifabric pick the model. Request with
 `stream: true` to get an SSE stream of `chat.completion.chunk` objects,
 identical in shape to OpenAI's.
 
@@ -175,7 +187,7 @@ identical in shape to OpenAI's.
 
 ## Two-peer example
 
-Add a second machine that also runs Ollama, `llmmesh serve`, and `llmmesh agent`
+Add a second machine that also runs Ollama, `aifabric serve`, and `aifabric agent`
 — here it is `node-b` — and give each node a `peers` entry describing the other.
 Node A's `config.yaml`:
 
@@ -245,7 +257,7 @@ plan — including cloud, if `cloud.enabled: true`.
 
 ## Endpoints
 
-### Gateway (`llmmesh serve`, default `:4000`)
+### Gateway (`aifabric serve`, default `:4000`)
 
 | Method | Path | Description |
 |--------|------|-------------|
@@ -258,7 +270,7 @@ plan — including cloud, if `cloud.enabled: true`.
 | `GET`  | `/v1/peers` | Peers currently known to this gateway (`cluster_key`-gated) |
 | `POST` | `/v1/announce` | Ingest a peer self-report (`cluster_key`-gated); returns `200 {"ok": true, ...}` |
 
-### Node agent (`llmmesh agent`, default `:9888`)
+### Node agent (`aifabric agent`, default `:9888`)
 
 | Method | Path | Description |
 |--------|------|-------------|
@@ -274,7 +286,7 @@ no target in the plan could complete the request.
 
 ## Non-standard fields
 
-llmmesh stays wire-compatible with OpenAI, and adds a few optional fields to
+aifabric stays wire-compatible with OpenAI, and adds a few optional fields to
 the request/response payloads.
 
 **Request — `ChatCompletionRequest`:**
@@ -290,7 +302,7 @@ Response fields from reasoning backends also remain visible:
   carried on the returned `message` (and on the first `delta` of a stream) so
   clients can surface or discard it as they wish.
 
-Both `task` and `prefer` are convenient for a "4th router" that drives llmmesh
+Both `task` and `prefer` are convenient for a "4th router" that drives aifabric
 from its own logic rather than relying on the built-in heuristics; leave them
 unset to use the automatic classifier and router.
 
@@ -313,7 +325,7 @@ There are two ways to bring a node into the mesh:
        cluster_key: shared-mesh-secret
    ```
 
-   Then run `llmmesh serve` and `llmmesh agent` on the new node. The new node
+   Then run `aifabric serve` and `aifabric agent` on the new node. The new node
    must use the same `cluster_key` so its announce/peers calls authenticate.
 
 2. **Discovery.** Set `discovery.mode: gossip` (or `both`) so nodes announce
@@ -322,7 +334,7 @@ There are two ways to bring a node into the mesh:
    `peer_ttl_s` before evicting them as stale. `static` mode uses only the
    `peers[]` seed list and sends no announce traffic.
 
-Verify the mesh is populated with `llmmesh peers` on any node.
+Verify the mesh is populated with `aifabric peers` on any node.
 
 ---
 
@@ -353,7 +365,7 @@ two-node, placeholder-credential template). Every setting is documented in
 
 ## Current limitations
 
-llmmesh is `0.1.0` and some config fields exist for forward-compatibility but
+aifabric is `0.1.0` and some config fields exist for forward-compatibility but
 are **inert** — they are declared in the schema and defaulted, but not yet
 honoured by the runtime. Enabling them has no effect. Where a doc describes one
 as live, treat the code as authoritative. The canonical list lives in the

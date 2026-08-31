@@ -21,7 +21,7 @@
 - [ ] `./setup.sh` (or `pip install -e '.[dev]'`) succeeds
 - [ ] `python -m pytest` passes (add/update tests as needed)
 - [ ] `ruff check .` is clean
-- [ ] If behavior changed, `python -m pytest --cov=llmmesh --cov-fail-under=80` passes
+- [ ] If behavior changed, `python -m pytest --cov=aifabric --cov-fail-under=80` passes
 
 Describe manual steps if relevant:
 

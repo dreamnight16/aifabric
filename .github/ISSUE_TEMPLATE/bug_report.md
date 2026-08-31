@@ -1,6 +1,6 @@
 ---
 name: Bug report
-about: Report a problem with llmmesh
+about: Report a problem with aifabric
 title: "[Bug] "
 labels: bug
 assignees: ''
@@ -19,13 +19,13 @@ A clear and concise description of what went wrong.
 Steps to reproduce the behavior:
 
 1. Config used (sanitized, e.g. `self.node_id` / `cluster_key` redacted):
-2. Command started (e.g. `llmmesh serve --config ...`)
+2. Command started (e.g. `aifabric serve --config ...`)
 3. Request sent (the exact curl / client code and headers)
 4. Observed vs. expected output
 
 **Environment**
 
-- llmmesh version: `llmmesh --version`
+- aifabric version: `aifabric --version`
 - Python version: `python --version`
 - OS / distro:
 - If GPU-related: `nvidia-smi` output summary

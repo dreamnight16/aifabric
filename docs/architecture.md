@@ -1,7 +1,7 @@
-# llmmesh — Architecture
+# AIFabric — Architecture
 
-> Goal-level architecture for a **decentralized, peer-to-peer AI cluster router**
-> that is OpenAI-compatible. Every node is a symmetric peer: it runs local
+> Goal-level architecture for a **decentralized AI compute fabric** that is
+> OpenAI-compatible. Every node is a symmetric peer: it runs local
 > inference, advertises its own capacity, routes requests to itself or any
 > peer, fails over among peers and then to cloud, and does all of this without
 > any central coordinator.
@@ -16,15 +16,15 @@ illustrative documentation-range values — replace them with your own.
 
 ## 1. What the system is
 
-llmmesh treats every machine in the cluster as an equal citizen. There is no
+AIFabric treats every machine in the cluster as an equal citizen. There is no
 "leader" node, no control-plane agent, and no central database of peers. The
 two roles a node can play are the same role viewed from two sides:
 
 - **Inference host** — the local Ollama engine plus the per-node telemetry
-  daemon (`llmmesh.agent.create_agent_app`, run via `llmmesh agent`) whose `:9888/metrics`
+  daemon (`aifabric.agent.create_agent_app`, run via `aifabric agent`) whose `:9888/metrics`
   reports this node's live capacity to peers that probe it.
 - **Router / gateway** — the OpenAI-compatible entry point
-  (`llmmesh serve`) that classifies an incoming request and chooses a target.
+  (`aifabric serve`) that classifies an incoming request and chooses a target.
 
 Because a node runs **both**, it can serve a request itself or forward it to
 any peer that advertises a better fit. Symmetry is the key property: the
@@ -42,7 +42,7 @@ failure stains the whole cluster.
 ### 1.2 Process model
 
 ```
-            llmmesh serve                 llmmesh agent
+            aifabric serve                 aifabric agent
    ┌─────────────────────────────┐       ┌──────────────────────────┐
    │ config → peers → gpu monitor │      │  GPU sampler (gpu.py)    │
    │ classify → routing → backends│      │  → :9888/metrics          │
@@ -52,7 +52,7 @@ failure stains the whole cluster.
    └─────────────────────────────┘       └──────────────────────────┘
 ```
 
-`llmmesh serve` and `llmmesh agent` are **separate processes** on the same
+`aifabric serve` and `aifabric agent` are **separate processes** on the same
 host. One can run without the other (a pure proxy runs `serve` only; a pure
 contributor runs `agent` only), but a full symmetric peer runs both.
 
@@ -184,7 +184,7 @@ window. The backoff prevents a flapping node from thrashing the candidate list.
 
 ## 4. The routing decision — made locally, on every node
 
-`llmmesh serve` takes a request and produces an **ordered target list**. The
+`aifabric serve` takes a request and produces an **ordered target list**. The
 decision is entirely local: it uses only this node's cached peer table, this
 node's classifier, and this node's policy. There is no round-trip to ask a
 scheduler elsewhere.
@@ -264,7 +264,7 @@ the request local rather than gratuitously offloading.
 
 Streaming responses are the hard part. A client that has already received
 `data: {...}` cannot be rewound, so once a byte of completion has been handed
-over, llmmesh **commits** to that target.
+over, aifabric **commits** to that target.
 
 ### 5.1 Non-streaming (`run_chat`)
 
@@ -378,10 +378,10 @@ Config sketch (valid against the stated schema):
 gateway:
   bind_host: 198.51.100.1     # must be the address peers dial (A's own), not 127.0.0.1
   port: 4000
-  api_key: "<node-a-api-key>"  # required because bind_host is not loopback; falls back to LLMMESH_API_KEY env
+  api_key: "<node-a-api-key>"  # required because bind_host is not loopback; falls back to AIFABRIC_API_KEY env
   cors_origins: ["*"]         # default is wildcard; restrict to your clients' origins
 self:
-  node_id: ""                 # blank -> UUID auto-generated + persisted to .llmmesh-state.json
+  node_id: ""                 # blank -> UUID auto-generated + persisted to .aifabric-state.json
   name: node-a
   address: 198.51.100.1       # host other nodes reach THIS node on
   gateway_port: 4000
@@ -480,7 +480,7 @@ client ──(1) classify REASONING──► A
 
 ## 9. How this differs from a hub-and-spoke router
 
-| Capability | Hub-and-spoke router | llmmesh (decentralized) |
+| Capability | Hub-and-spoke router | aifabric (decentralized) |
 |------------|----------------------|-------------------------|
 | **Control plane** | A central coordinator instructs spokes | No coordinator; every node decides for itself |
 | **Peer registry** | Central DB / manager is the only source of truth | Gossip + TTL + seeds; each node owns a cache |
@@ -492,7 +492,7 @@ client ──(1) classify REASONING──► A
 | **State of peer info** | Authoritative, but centralized and single-sourced | Eventually consistent by gossip, but resilient and local |
 
 The hub-and-spoke router optimizes for single-pane-of-glass control at the
-cost of a single point of failure and a central hot spot. llmmesh optimizes
+cost of a single point of failure and a central hot spot. aifabric optimizes
 for **autonomy and survivability**: any node can be the entry point, every
 node can carry the request, and the cluster's knowledge is replicated by
 gossip rather than coordinated.
@@ -501,7 +501,7 @@ gossip rather than coordinated.
 
 ## 10. Module map
 
-The Python package (`llmmesh/`) organizes the responsibilities above:
+The Python package (`aifabric/`) organizes the responsibilities above:
 
 | Module | Responsibility |
 |--------|----------------|
@@ -515,9 +515,9 @@ The Python package (`llmmesh/`) organizes the responsibilities above:
 | `fallback` | Target-list executor: `run_chat` fallback + `run_stream` commit-on-first-chunk |
 | `gpu` | Local GPU busy sampling with hysteresis; de-ranks self only |
 | `app` | The ASGI gateway: `/v1/*`, `/health`, `/status`, `/v1/peers`, `/v1/announce` |
-| `cli` | `llmmesh serve` / `agent` / `peers` / `models` |
+| `cli` | `aifabric serve` / `agent` / `peers` / `models` |
 
-The per-node telemetry daemon lives in `llmmesh/agent.py` (`create_agent_app`)
+The per-node telemetry daemon lives in `aifabric/agent.py` (`create_agent_app`)
 and exposes the `:9888` surface (`/metrics`, `/health`). The router app on
 `:4000` exposes the OpenAI API plus the peer-exchange surface (`/v1/announce`,
 `/v1/peers`), and its maintenance loop is what pushes this node's self-report.

@@ -2,10 +2,10 @@
 """fallback 模块测试: 逐目标退化、流提交契约(一旦吐字不回退)、失败标记。"""
 import pytest
 
-from llmmesh import fallback as fb
-from llmmesh.backends import Target
-from llmmesh.errors import NoBackendAvailable
-from llmmesh.schemas import ChatCompletionRequest, ChatMessage
+from aifabric import fallback as fb
+from aifabric.backends import Target
+from aifabric.errors import NoBackendAvailable
+from aifabric.schemas import ChatCompletionRequest, ChatMessage
 
 
 class RegistryStub:
@@ -34,7 +34,7 @@ RESULT = {"id": "x", "object": "chat.completion", "model": "m",
 async def test_dispatch_ollama_dispatches_to_ollama(monkeypatch):
     async def fake(target, req, messages):
         return RESULT, None
-    monkeypatch.setattr("llmmesh.fallback.ollama_typed", fake)
+    monkeypatch.setattr("aifabric.fallback.ollama_typed", fake)
     out, _ = await fb.dispatch_chat(tgt("a", kind="ollama"), req(), [])
     assert out["choices"][0]["message"]["content"] == "ok"
 
@@ -42,7 +42,7 @@ async def test_dispatch_ollama_dispatches_to_ollama(monkeypatch):
 async def test_dispatch_non_ollama_dispatches_to_cloud(monkeypatch):
     async def fake(target, req, messages):
         return RESULT, None
-    monkeypatch.setattr("llmmesh.fallback.cloud_chat", fake)
+    monkeypatch.setattr("aifabric.fallback.cloud_chat", fake)
     out, _ = await fb.dispatch_chat(tgt("cloud:x", kind="openai"), req(), [])
 
 
@@ -50,7 +50,7 @@ async def test_dispatch_non_ollama_dispatches_to_cloud(monkeypatch):
 async def test_run_chat_first_success(monkeypatch):
     async def fake(target, req, messages):
         return RESULT
-    monkeypatch.setattr("llmmesh.fallback.dispatch_chat", fake)
+    monkeypatch.setattr("aifabric.fallback.dispatch_chat", fake)
     reg = RegistryStub()
     out, used = await fb.run_chat([tgt("a"), tgt("b")], req(), [], reg)
     assert out["choices"][0]["message"]["content"] == "ok"
@@ -65,7 +65,7 @@ async def test_run_chat_falls_through_and_marks_failed(monkeypatch):
         if target.node_id == "a":
             raise fb.BackendError("boom")
         return RESULT, None
-    monkeypatch.setattr("llmmesh.fallback.dispatch_chat", fake)
+    monkeypatch.setattr("aifabric.fallback.dispatch_chat", fake)
     reg = RegistryStub()
     outs, used = await fb.run_chat([tgt("a"), tgt("b")], req(), [], reg)
     assert used.node_id == "b"
@@ -75,7 +75,7 @@ async def test_run_chat_falls_through_and_marks_failed(monkeypatch):
 async def test_run_chat_all_fail_raises(monkeypatch):
     async def fake(target, req, messages):
         raise fb.BackendError("dead")
-    monkeypatch.setattr("llmmesh.fallback.dispatch_chat", fake)
+    monkeypatch.setattr("aifabric.fallback.dispatch_chat", fake)
     reg = RegistryStub()
     with pytest.raises(NoBackendAvailable) as e:
         await fb.run_chat([tgt("a"), tgt("b")], req(), [], reg)
@@ -86,7 +86,7 @@ async def test_run_chat_all_fail_raises(monkeypatch):
 async def test_run_chat_non_retryable_propagates(monkeypatch):
     async def fake(target, req, messages):
         raise ValueError("translation bug")
-    monkeypatch.setattr("llmmesh.fallback.dispatch_chat", fake)
+    monkeypatch.setattr("aifabric.fallback.dispatch_chat", fake)
     reg = RegistryStub()
     with pytest.raises(ValueError):  # not swallowed as "peer down"
         await fb.run_chat([tgt("a")], req(), [], reg)
@@ -119,7 +119,7 @@ async def test_run_stream_ollama_commits_after_first_chunk(monkeypatch):
         # first chunk must not let us switch to another target.
         yield {"choices": [{"index": 0, "delta": {"content": "a"}, "finish_reason": None}]}
         raise RuntimeError("mid-stream network drop")
-    monkeypatch.setattr("llmmesh.fallback.ollama_stream", gen)
+    monkeypatch.setattr("aifabric.fallback.ollama_stream", gen)
     reg = RegistryStub()
     chunks = []
     with pytest.raises(RuntimeError):
@@ -131,7 +131,7 @@ async def test_run_stream_ollama_commits_after_first_chunk(monkeypatch):
 async def test_run_stream_non_ollama_uses_chunk_wrapper(monkeypatch):
     async def fake(target, req, messages):
         return RESULT
-    monkeypatch.setattr("llmmesh.fallback.dispatch_chat", fake)
+    monkeypatch.setattr("aifabric.fallback.dispatch_chat", fake)
     reg = RegistryStub()
     out = [c async for c, _ in fb.run_stream([tgt("cloud:x", kind="openai")], req(), [], reg)]
     assert out[0]["object"] == "chat.completion.chunk"
@@ -144,7 +144,7 @@ async def test_run_stream_falls_through_before_first_chunk(monkeypatch):
         if target.node_id == "a":
             raise fb.BackendError("down")
         yield {"choices": [{"index": 0, "delta": {"content": "ok"}, "finish_reason": None}]}
-    monkeypatch.setattr("llmmesh.fallback.ollama_stream", gen)
+    monkeypatch.setattr("aifabric.fallback.ollama_stream", gen)
     reg = RegistryStub()
     out = [c async for c, _ in fb.run_stream([tgt("a"), tgt("b")], req(), [], reg)]
     assert len(out) == 1
@@ -156,7 +156,7 @@ async def test_run_stream_all_fail_raises(monkeypatch):
     async def gen(target, req, messages):
         raise fb.BackendError("all down")
         yield None  # pragma: no cover
-    monkeypatch.setattr("llmmesh.fallback.ollama_stream", gen)
+    monkeypatch.setattr("aifabric.fallback.ollama_stream", gen)
     with pytest.raises(NoBackendAvailable):
         async for _ in fb.run_stream([tgt("a")], req(), [], RegistryStub()):
             pass

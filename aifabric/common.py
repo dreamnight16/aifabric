@@ -1,4 +1,4 @@
-"""Shared constants and small helpers used across llmmesh modules."""
+"""Shared constants and small helpers used across aifabric modules."""
 from __future__ import annotations
 
 # --- default GPU busy thresholds with hysteresis (per-node; per-peer overridable) ---

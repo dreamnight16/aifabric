@@ -1,10 +1,10 @@
 # =============================================================================
-# llmmesh — single-node, loopback-only config
+# aifabric — single-node, loopback-only config
 #
 # The simplest bootable setup: one node, no peers, no cloud. Good for trying
 # out the router against a local Ollama without exposing anything to a network.
 #
-#   cp examples/config.single-node.yaml config.yaml && llmmesh serve
+#   cp examples/config.single-node.yaml config.yaml && aifabric serve
 #
 # GET /health and GET /v1/models both answer locally with NO auth, because this
 # config leaves gateway.api_key blank AND binds loopback (see the security rules
@@ -16,12 +16,12 @@ gateway:
   bind_host: 127.0.0.1
   port: 4000
   api_key: ""                 # blank is fine for loopback-only; required off-loopback
-  api_key_env: LLMMESH_API_KEY
+  api_key_env: AIFABRIC_API_KEY
   cors_origins: "*"
   extra_system_prompt: ""
 
 self:
-  # Blank node_id -> a UUID is generated once and persisted to .llmmesh-state.json.
+  # Blank node_id -> a UUID is generated once and persisted to .aifabric-state.json.
   node_id: ""
   name: node-a
   address: 127.0.0.1

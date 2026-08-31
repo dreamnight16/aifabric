@@ -4,8 +4,8 @@ import sys
 
 import pytest
 
-from llmmesh import cli
-from llmmesh.config import Models, PeerConfig, Settings
+from aifabric import cli
+from aifabric.config import Models, PeerConfig, Settings
 
 
 def make_settings():
@@ -33,11 +33,11 @@ def test_main_version(monkeypatch, capsys):
     with pytest.raises(SystemExit) as e:
         cli.main(["--version"])
     assert e.value.code == 0
-    assert "llmmesh" in capsys.readouterr().out
+    assert "aifabric" in capsys.readouterr().out
 
 
 def test_cmd_peers_prints_snapshot(monkeypatch, capsys):
-    monkeypatch.setattr("llmmesh.cli._load", lambda args: make_settings())
+    monkeypatch.setattr("aifabric.cli._load", lambda args: make_settings())
     assert cli._cmd_peers(type("A", (), {"config": None})()) == 0
     out = capsys.readouterr().out
     assert "AAA" in out
@@ -46,7 +46,7 @@ def test_cmd_peers_prints_snapshot(monkeypatch, capsys):
 
 
 def test_cmd_models_prints_self_and_peers(monkeypatch, capsys):
-    monkeypatch.setattr("llmmesh.cli._load", lambda args: make_settings())
+    monkeypatch.setattr("aifabric.cli._load", lambda args: make_settings())
     assert cli._cmd_models(type("A", (), {"config": None})()) == 0
     out = capsys.readouterr().out
     assert "this node:" in out
@@ -56,8 +56,8 @@ def test_cmd_models_prints_self_and_peers(monkeypatch, capsys):
 
 def test_cmd_serve_binds(monkeypatch):
     calls = {}
-    monkeypatch.setattr("llmmesh.cli._load", lambda args: make_settings())
-    monkeypatch.setattr("llmmesh.app.create_app", lambda settings: "app-stub")
+    monkeypatch.setattr("aifabric.cli._load", lambda args: make_settings())
+    monkeypatch.setattr("aifabric.app.create_app", lambda settings: "app-stub")
     monkeypatch.setattr("uvicorn.run", lambda *a, **k: calls.update(a=a, k=k))
     args = type("A", (), {"config": None, "host": None, "port": None, "log_level": "info"})()
     cli._cmd_serve(args)
@@ -69,8 +69,8 @@ def test_cmd_serve_binds(monkeypatch):
 
 def test_cmd_serve_overrides_with_args(monkeypatch):
     calls = {}
-    monkeypatch.setattr("llmmesh.cli._load", lambda args: make_settings())
-    monkeypatch.setattr("llmmesh.app.create_app", lambda settings: "app-stub")
+    monkeypatch.setattr("aifabric.cli._load", lambda args: make_settings())
+    monkeypatch.setattr("aifabric.app.create_app", lambda settings: "app-stub")
     monkeypatch.setattr("uvicorn.run", lambda *a, **k: calls.update(k=k))
     args = type("A", (), {"config": None, "host": "0.0.0.0", "port": 5000, "log_level": "debug"})()
     cli._cmd_serve(args)
@@ -80,8 +80,8 @@ def test_cmd_serve_overrides_with_args(monkeypatch):
 
 def test_cmd_agent_uses_metrics_port(monkeypatch):
     calls = {}
-    monkeypatch.setattr("llmmesh.cli._load", lambda args: make_settings())
-    monkeypatch.setattr("llmmesh.agent.create_agent_app", lambda settings: "agent-stub")
+    monkeypatch.setattr("aifabric.cli._load", lambda args: make_settings())
+    monkeypatch.setattr("aifabric.agent.create_agent_app", lambda settings: "agent-stub")
     monkeypatch.setattr("uvicorn.run", lambda *a, **k: calls.update(a=a, k=k))
     args = type("A", (), {"config": None, "host": None, "port": None, "log_level": "info"})()
     cli._cmd_agent(args)
