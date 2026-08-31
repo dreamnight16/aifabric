@@ -3,6 +3,8 @@
 **A decentralized AI compute fabric — pool your scattered GPUs into one
 OpenAI-compatible endpoint.**
 
+> **Language:** [English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md)
+
 AIFabric turns a loose collection of individual machines — each running local
 inference — into a single logical endpoint. There is no central coordinator and
 no control plane: every machine is a *symmetric peer*. Peers advertise their own
