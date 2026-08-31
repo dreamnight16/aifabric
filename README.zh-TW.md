@@ -287,13 +287,13 @@ aifabric 保持與 OpenAI 線上相容，並給請求/回應載荷加了幾個�
 - **速率限制預設關閉**，啟用時（`routing.rate_per_minute`）是*每個直接用戶端主機*一個桶。路由器刻意**不信任** `X-Forwarded-For`——那是一個用戶端能偽造的標頭——所以放在反向代理後面時，所有用戶端共用一個桶。若需要按使用者額度，請在前面加一個按用戶端的限流器。
 - 請求主體上限 8 MiB（超過回傳 `413`），在任何解析之前強制執行。
 
-隨附範本是 `examples/config.single-node.yaml`（迴路、免鑑權——最快的試用方式）和 `examples/config.example.yaml`（完整雙節點、佔位憑證範本）。每個設定都記錄在 [`docs/config-reference.md`](docs/config-reference.md)。
+隨附範本是 `examples/config.single-node.yaml`（迴路、免鑑權——最快的試用方式）和 `examples/config.example.yaml`（完整雙節點、佔位憑證範本）。每個設定都記錄在 [`docs/config-reference.md`](docs/config-reference.zh-TW.md)。
 
 ---
 
 ## 目前的限制
 
-aifabric 是 `0.1.0`，有些設定欄位是為了向前相容而存在，其實**是失效設定**——它們在 schema 裡聲明了、也給了預設值，但執行期並不理會。開啟它們沒有任何效果。某處文件把它描述成「可用」，請以程式碼為準。權威清單在 [`docs/config-reference.md`](docs/config-reference.md#not-yet-implemented-fields) 的「尚未實作的欄位」表格裡；簡言之：
+aifabric 是 `0.1.0`，有些設定欄位是為了向前相容而存在，其實**是失效設定**——它們在 schema 裡聲明了、也給了預設值，但執行期並不理會。開啟它們沒有任何效果。某處文件把它描述成「可用」，請以程式碼為準。權威清單在 [`docs/config-reference.md`](docs/config-reference.zh-TW.md) 的「尚未實作的欄位」表格裡；簡言之：
 
 - `discovery.probe_fallback`——聲明了；對等節點的健康直接從設定裡信（`assume_available_when_unknown`），不送 `/metrics` 探測。
 - `routing.classify_with_model`、`routing.prefer_hint`、`routing.timeout_s`——聲明了，沒讀。真正的對外逾時是 `backends.HTTP_TIMEOUT`。
@@ -305,13 +305,13 @@ aifabric 是 `0.1.0`，有些設定欄位是為了向前相容而存在，其實
 
 ## 文件
 
-詳細指南在 [`docs/`](docs/)（目前為英文）：
+詳細指南在 [`docs/`](docs/)：
 
-- [`docs/config-reference.md`](docs/config-reference.md) —— 每個設定欄位，含預設值
-- [`docs/architecture.md`](docs/architecture.md) —— 設計：對等節點、無中心
-- [`docs/peer-discovery.md`](docs/peer-discovery.md) —— 節點如何互相發現與忘記
-- [`docs/security.md`](docs/security.md) —— 安全契約與威脅模型
-- [`docs/setup-generic.md`](docs/setup-generic.md) —— 跨平台多節點安裝
+- [`docs/config-reference.md`](docs/config-reference.zh-TW.md) —— 每個設定欄位，含預設值
+- [`docs/architecture.md`](docs/architecture.zh-TW.md) —— 設計：對等節點、無中心
+- [`docs/peer-discovery.md`](docs/peer-discovery.zh-TW.md) —— 節點如何互相發現與忘記
+- [`docs/security.md`](docs/security.zh-TW.md) —— 安全契約與威脅模型
+- [`docs/setup-generic.md`](docs/setup-generic.zh-TW.md) —— 跨平台多節點安裝
 
 本文檔是起點。
 

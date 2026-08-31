@@ -288,13 +288,13 @@ aifabric は OpenAI とワイヤー互換を維持しつつ、リクエスト/�
 - **レート制限は既定でオフ**で、有効にすると（`routing.rate_per_minute`）*直接クライアントホストごと*に1バケットです。ルーターは意図的に `X-Forwarded-For` を**信用しません**。これはクライアントが偽装できるヘッダーだからです。リバースプロキシの背後では全クライアントが1バケットを共有します。ユーザーごとの割当が必要なら、手前のレイヤーにクライアント別リミッターを置いてください。
 - リクエスト本文は8 MiBで上限（超過は `413`）。あらゆる解析の前に強制されます。
 
-同梱テンプレートは `examples/config.single-node.yaml`（ループバック、認証なし——いちばん手軽に試す形）と `examples/config.example.yaml`（完全な2ノード、プレースホルダ資格情報テンプレート）です。各設定は [`docs/config-reference.md`](docs/config-reference.md) に文書化されています。
+同梱テンプレートは `examples/config.single-node.yaml`（ループバック、認証なし——いちばん手軽に試す形）と `examples/config.example.yaml`（完全な2ノード、プレースホルダ資格情報テンプレート）です。各設定は [`docs/config-reference.md`](docs/config-reference.ja.md) に文書化されています。
 
 ---
 
 ## 現在の制限
 
-aifabric は `0.1.0` で、一部の設定フィールドは前方互換のため存在しますが**実質的に不活性です**。スキーマで宣言され既定値が与えられていますが、ランタイムは尊重しません。有効にしても効果はありません。ドキュメントが「有効」と記述している箇所があれば、コードを正とみなしてください。正規の一覧は [`docs/config-reference.md`](docs/config-reference.md#not-yet-implemented-fields) の「未実装フィールド」テーブルにあります。要約すると:
+aifabric は `0.1.0` で、一部の設定フィールドは前方互換のため存在しますが**実質的に不活性です**。スキーマで宣言され既定値が与えられていますが、ランタイムは尊重しません。有効にしても効果はありません。ドキュメントが「有効」と記述している箇所があれば、コードを正とみなしてください。正規の一覧は [`docs/config-reference.md`](docs/config-reference.ja.md) の「未実装フィールド」テーブルにあります。要約すると:
 
 - `discovery.probe_fallback` —— 宣言済み。ピアの健康状態は設定から信頼され（`assume_available_when_unknown`）、`/metrics` プローブは送られません。
 - `routing.classify_with_model`、`routing.prefer_hint`、`routing.timeout_s` —— 宣言済みだが読まれません。実際の送信タイムアウトは `backends.HTTP_TIMEOUT` です。
@@ -306,13 +306,13 @@ aifabric は `0.1.0` で、一部の設定フィールドは前方互換のた�
 
 ## ドキュメント
 
-詳細なガイドは [`docs/`](docs/)（現在は英語）にあります:
+詳細なガイドは [`docs/`](docs/) にあります:
 
-- [`docs/config-reference.md`](docs/config-reference.md) —— 全設定フィールド（既定値付き）
-- [`docs/architecture.md`](docs/architecture.md) —— 設計: 対等ノード、ハブなし
-- [`docs/peer-discovery.md`](docs/peer-discovery.md) —— ノードがどう互いを発見し忘れるか
-- [`docs/security.md`](docs/security.md) —— セキュリティ契約と脅威モデル
-- [`docs/setup-generic.md`](docs/setup-generic.md) —— クロスプラットフォームのマルチノード構築
+- [`docs/config-reference.md`](docs/config-reference.ja.md) —— 全設定フィールド（既定値付き）
+- [`docs/architecture.md`](docs/architecture.ja.md) —— 設計: 対等ノード、ハブなし
+- [`docs/peer-discovery.md`](docs/peer-discovery.ja.md) —— ノードがどう互いを発見し忘れるか
+- [`docs/security.md`](docs/security.ja.md) —— セキュリティ契約と脅威モデル
+- [`docs/setup-generic.md`](docs/setup-generic.ja.md) —— クロスプラットフォームのマルチノード構築
 
 この README が出発点です。
 

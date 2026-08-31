@@ -287,13 +287,13 @@ aifabric 保持与 OpenAI 线上兼容，并给请求/响应载荷加了几个�
 - **速率限制默认关闭**，启用时（`routing.rate_per_minute`）是*每个直连客户端主机*一个桶。路由器刻意**不信任** `X-Forwarded-For`——那是一个客户端能伪造的请求头——所以放在反向代理后面时，所有客户端共用一个桶。若需要按用户配额，请在前面加一个按客户端的限流器。
 - 请求体上限 8 MiB（超过返回 `413`），在任何解析之前强制。
 
-随附模板是 `examples/config.single-node.yaml`（回环、免鉴权——最快的试用方式）和 `examples/config.example.yaml`（完整双节点、占位凭证模板）。每个设置都记录在 [`docs/config-reference.md`](docs/config-reference.md)。
+随附模板是 `examples/config.single-node.yaml`（回环、免鉴权——最快的试用方式）和 `examples/config.example.yaml`（完整双节点、占位凭证模板）。每个设置都记录在 [`docs/config-reference.md`](docs/config-reference.zh-CN.md)。
 
 ---
 
 ## 当前的局限
 
-aifabric 是 `0.1.0`，有些配置字段是为了向前兼容而存在，其实**是死配置**——它们在 schema 里声明了、也给了默认值，但运行时并不理会。开启它们没有任何效果。某处文档把它描述成"可用的"，请以代码为准。权威清单在 [`docs/config-reference.md`](docs/config-reference.md#not-yet-implemented-fields) 的"尚未实现的字段"表格里；简言之：
+aifabric 是 `0.1.0`，有些配置字段是为了向前兼容而存在，其实**是死配置**——它们在 schema 里声明了、也给了默认值，但运行时并不理会。开启它们没有任何效果。某处文档把它描述成"可用的"，请以代码为准。权威清单在 [`docs/config-reference.md`](docs/config-reference.zh-CN.md) 的"尚未实现的字段"表格里；简言之：
 
 - `discovery.probe_fallback`——声明了；对等节点的健康直接从配置里信（`assume_available_when_unknown`），不发送 `/metrics` 探测。
 - `routing.classify_with_model`、`routing.prefer_hint`、`routing.timeout_s`——声明了，没读。真正的对外超时是 `backends.HTTP_TIMEOUT`。
@@ -305,13 +305,13 @@ aifabric 是 `0.1.0`，有些配置字段是为了向前兼容而存在，其实
 
 ## 文档
 
-详细指南在 [`docs/`](docs/)（目前为英文）：
+详细指南在 [`docs/`](docs/)：
 
-- [`docs/config-reference.md`](docs/config-reference.md) —— 每个配置字段，含默认值
-- [`docs/architecture.md`](docs/architecture.md) —— 设计：对等节点、无中心
-- [`docs/peer-discovery.md`](docs/peer-discovery.md) —— 节点如何互相发现与忘记
-- [`docs/security.md`](docs/security.md) —— 安全契约与威胁模型
-- [`docs/setup-generic.md`](docs/setup-generic.md) —— 跨平台多节点安装
+- [`docs/config-reference.md`](docs/config-reference.zh-CN.md) —— 每个配置字段，含默认值
+- [`docs/architecture.md`](docs/architecture.zh-CN.md) —— 设计：对等节点、无中心
+- [`docs/peer-discovery.md`](docs/peer-discovery.zh-CN.md) —— 节点如何互相发现与忘记
+- [`docs/security.md`](docs/security.zh-CN.md) —— 安全契约与威胁模型
+- [`docs/setup-generic.md`](docs/setup-generic.zh-CN.md) —— 跨平台多节点安装
 
 本文档是起点。
 
