@@ -1,17 +1,13 @@
 # AIFabric
 
-**A decentralized AI compute fabric — pool your scattered GPUs into one
-OpenAI-compatible endpoint.**
+**A peer-to-peer router for local model workloads.**
 
 > **Language:** [English](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md)
 
-AIFabric turns a loose collection of individual machines — each running local
-inference — into a single logical endpoint. There is no central coordinator and
-no control plane: every machine is a *symmetric peer*. Peers advertise their own
-GPU and model state, learn about each other dynamically, and cooperatively route
-each request to whichever node can best answer it. If a peer is busy or
-unreachable, the request fails over to the next healthy peer, and finally to a
-cloud provider.
+AIFabric connects machines that run local inference behind one OpenAI-compatible
+endpoint. There is no central coordinator: each machine is a peer, reports its
+own capacity, and takes a turn handling requests. When a peer is busy or offline,
+the router tries the next one and only then considers a configured cloud fallback.
 
 Point any OpenAI-compatible client at one node and it can transparently use the
 compute of the whole fabric.
@@ -35,15 +31,14 @@ compute of the whole fabric.
 
 ## Why
 
-- **Pool scattered GPUs.** Model farms that would otherwise sit idle behind a
-  single app now form one shared, routable cluster.
+- **Use the hardware you already have.** Idle GPUs become another route in the
+  same private cluster.
 - **OpenAI-compatible.** Works with the SDKs, libraries, and tools you already
   use. Drop `aifabric` into an existing `base_url` slot.
 - **Local-first & private.** Your prompts stay on your own hardware until you
   explicitly delegate to a peer or to the cloud.
-- **Resilient.** Advertised peers are continuously health-checked; routing
-  fails over among peers, then to cloud, so a single stale node never breaks a
-  request.
+- **Resilient.** A request can move to a healthy peer when one node is busy or
+  unavailable; cloud fallback is explicit and bounded.
 
 ---
 
