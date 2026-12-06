@@ -210,12 +210,17 @@ response (SSE or JSON) to client
 for target in targets:
     started = False
     try:
-        for chunk in ollama_stream(target, ...):
+        stream = ollama_stream(target, ...) if target.kind == "ollama" \
+            else cloud_stream(target, ...)
+        async for chunk in stream:
             started = True
             yield chunk, target     # ← first chunk handed to client
+        if not started:
+            raise BackendError("stream ended without any chunk")
         return
     except RETRYABLE as e:
-        registry.mark_failed(target.node_key)
+        if target.kind == "ollama":
+            registry.mark_failed(target.node_key)
         if started:
             raise                  # COMMITTED: cannot fall back now
         # else: no chunk emitted yet → fall through to next candidate
@@ -225,7 +230,7 @@ for target in targets:
 
 1. 対象は**最初のチャンクの前に失敗した場合のみ**スキップできます。
 2. `started` が true になりチャンクが送出されると、失敗は致命的で再送出されます — ストリーム途中の静かな切り替えは決してありません。
-3. クラウド対象（元々はストリーミングされない）は単一の合成 `chat.completion.chunk` に変換され、非ストリーミングのクラウド呼び出しでもクライアントに有効な SSE フレームを生成します。
+3. クラウド対象は Ollama と同じストリーミング経路（`cloud_stream`）を使います。OpenAI 互換と Anthropic の SSE をチャンク単位で変換します。最初のチャンクの前に失敗した場合（接続、非 2xx、空のストリーム）は引き続きスキップできます。
 
 これは**最初のバイトの前のフェイルオーバー、最初のバイトの後の安定性**を与えます。
 
@@ -387,7 +392,7 @@ Python パッケージ（`aifabric/`）は上記の責務を整理します:
 | `config` | YAML をロード + 検証（`gateway`、`self`、`peers[]`、`discovery`、`cloud`、`routing`、`classify`）; ループバック/APIキー/クラスターキーのセキュリティルールを強制 |
 | `peers` | ピアレジストリ: 自己 + シード + ゴシップのアップサート + TTL 追い出し、生存性（`is_available`）と `mark_failed` バックオフ状態 |
 | `routing` | 順序付き対象リストを構築（分類 → 容量順 → キャップ） |
-| `backends` | `Target` モデルとトランスポート: `ollama_stream` / `ollama_typed` / `cloud_chat` |
+| `backends` | `Target` モデルとトランスポート: `ollama_stream` / `ollama_typed` / `cloud_stream` / `cloud_chat` |
 | `classify` | プロンプト → `TaskType` ヒューリスティック（任意のモデルパス） |
 | `errors` | `BackendError`、`NoBackendAvailable`、再試行可能とバグの区別 |
 | `schemas` | OpenAI 互換のリクエストモデル + `task` / `prefer` 上書き |

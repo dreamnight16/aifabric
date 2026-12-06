@@ -5,6 +5,17 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- Cloud providers now stream natively. OpenAI-compatible and Anthropic SSE are
+  translated chunk by chunk (`cloud_stream`), replacing the single synthetic
+  `chat.completion.chunk` that the old fallback emitted.
+- `run_stream` applies one commit contract to Ollama and cloud targets. A target
+  is only skipped if it fails before the first chunk; an empty stream is a
+  retryable failure at that point.
+
 ## [0.1.0] - 2026-08-31
 
 First public release of **AIFabric** — a decentralized AI compute fabric that

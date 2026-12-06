@@ -3,7 +3,7 @@
 import pytest
 
 from aifabric import fallback as fb
-from aifabric.backends import Target
+from aifabric.backends import Target, _iter_sse_data
 from aifabric.errors import NoBackendAvailable
 from aifabric.schemas import ChatCompletionRequest, ChatMessage
 
@@ -92,24 +92,12 @@ async def test_run_chat_non_retryable_propagates(monkeypatch):
         await fb.run_chat([tgt("a")], req(), [], reg)
 
 
-# ------------------------------------------------------------ chunk wrapper
-def test_chunk_from_result_shape():
-    result = {"id": "id-1", "model": "m", "created": 12,
-              "choices": [{"index": 0, "message": {"role": "assistant", "content": "hi"},
-                            "finish_reason": "stop"}], "usage": {"total_tokens": 3}}
-    chunk = fb._chunk_from_result(result, tgt("a"))
-    assert chunk["object"] == "chat.completion.chunk"
-    assert chunk["created"] == 12
-    assert chunk["choices"][0]["delta"]["content"] == "hi"
-    assert chunk["choices"][0]["finish_reason"] == "stop"
-    assert chunk["usage"] == {"total_tokens": 3}
-
-
-def test_chunk_from_result_missing_fields_defaults():
-    chunk = fb._chunk_from_result({}, tgt("a", model="m2"))
-    assert chunk["model"] == "m2"
-    assert chunk["choices"][0]["finish_reason"] == "stop"
-    assert chunk["id"].startswith("chatcmpl-")
+# ------------------------------------------------------------ SSE parsing
+async def test_iter_sse_data_joins_multiline_payloads():
+    from tests.test_backends import _Resp
+    resp = _Resp(lines=["data: {\"a\":", "data: 1}", "", ": keepalive", "data: [DONE]", ""])
+    out = [d async for d in _iter_sse_data(resp)]
+    assert out == ['{"a":\n1}', "[DONE]"]
 
 
 # ---------------------------------------------------------------- run_stream
@@ -128,13 +116,37 @@ async def test_run_stream_ollama_commits_after_first_chunk(monkeypatch):
     assert len(chunks) == 1  # stream committed, no fall-through even though b exists
 
 
-async def test_run_stream_non_ollama_uses_chunk_wrapper(monkeypatch):
+async def test_run_stream_non_ollama_uses_real_stream(monkeypatch):
     async def fake(target, req, messages):
-        return RESULT
-    monkeypatch.setattr("aifabric.fallback.dispatch_chat", fake)
+        yield {"object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": "ok"}}]}
+    monkeypatch.setattr("aifabric.fallback.cloud_stream", fake)
     reg = RegistryStub()
     out = [c async for c, _ in fb.run_stream([tgt("cloud:x", kind="openai")], req(), [], reg)]
     assert out[0]["object"] == "chat.completion.chunk"
+    assert out[0]["choices"][0]["delta"]["content"] == "ok"
+
+
+async def test_run_stream_cloud_commits_after_first_chunk(monkeypatch):
+    async def fake(target, req, messages):
+        yield {"choices": [{"index": 0, "delta": {"content": "a"}}]}
+        raise fb.BackendError("cloud dropped")
+    monkeypatch.setattr("aifabric.fallback.cloud_stream", fake)
+    seen = []
+    with pytest.raises(fb.BackendError):
+        async for chunk, _ in fb.run_stream([tgt("cloud:x", kind="openai"), tgt("cloud:y", kind="openai")],
+                                            req(), [], RegistryStub()):
+            seen.append(chunk)
+    assert len(seen) == 1
+
+
+async def test_run_stream_cloud_falls_through_before_first_chunk(monkeypatch):
+    async def fake(target, req, messages):
+        if target.node_key == "cloud:x":
+            raise fb.BackendError("down")
+        yield {"choices": [{"index": 0, "delta": {"content": "ok"}}]}
+    monkeypatch.setattr("aifabric.fallback.cloud_stream", fake)
+    out = [c async for c, _ in fb.run_stream([tgt("cloud:x", kind="openai"), tgt("cloud:y", kind="openai")],
+                                             req(), [], RegistryStub())]
     assert out[0]["choices"][0]["delta"]["content"] == "ok"
 
 

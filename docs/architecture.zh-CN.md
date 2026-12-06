@@ -210,12 +210,17 @@ response (SSE or JSON) to client
 for target in targets:
     started = False
     try:
-        for chunk in ollama_stream(target, ...):
+        stream = ollama_stream(target, ...) if target.kind == "ollama" \
+            else cloud_stream(target, ...)
+        async for chunk in stream:
             started = True
             yield chunk, target     # ← first chunk handed to client
+        if not started:
+            raise BackendError("stream ended without any chunk")
         return
     except RETRYABLE as e:
-        registry.mark_failed(target.node_key)
+        if target.kind == "ollama":
+            registry.mark_failed(target.node_key)
         if started:
             raise                  # COMMITTED: cannot fall back now
         # else: no chunk emitted yet → fall through to next candidate
@@ -225,7 +230,7 @@ for target in targets:
 
 1. 一个目标**只有在吐出第一块之前**失败才可能被跳过。
 2. 一旦 `started` 为真、一块已被交出，失败就是致命的、会原样再抛——绝不做静默的流中途切换。
-3. 云目标（本身不原生流式）会被转换成单个合成的 `chat.completion.chunk`，这样一次非流式云调用仍能向客户端产生有效的 SSE 帧。
+3. 云目标与 Ollama 走同一条流式路径（`cloud_stream`）：OpenAI 兼容与 Anthropic 的 SSE 逐块转换。云目标只要在首块之前失败（连接、非 2xx、空流），仍然会被跳过。
 
 这就得到**第一字节之前故障转移，第一字节之后保持稳定**。
 
@@ -387,7 +392,7 @@ Python 包（`aifabric/`）把上述职责组织起来：
 | `config` | 加载并校验 YAML（`gateway`、`self`、`peers[]`、`discovery`、`cloud`、`routing`、`classify`）；执行回环/api_key/cluster_key 的安全规则 |
 | `peers` | 对等节点注册表：自身 + 种子 + gossip 更新 + TTL 驱逐，以及存活（`is_available`）与 `mark_failed` 退避状态 |
 | `routing` | 构建有序目标列表（分类 → 容量排序 → 上限） |
-| `backends` | `Target` 模型与传输：`ollama_stream` / `ollama_typed` / `cloud_chat` |
+| `backends` | `Target` 模型与传输：`ollama_stream` / `ollama_typed` / `cloud_stream` / `cloud_chat` |
 | `classify` | 提示词 → `TaskType` 启发式（可选的模型通道） |
 | `errors` | `BackendError`、`NoBackendAvailable`，以及可重试与 bug 的区分 |
 | `schemas` | 兼容 OpenAI 的请求模型 + `task` / `prefer` 覆盖 |

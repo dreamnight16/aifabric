@@ -283,6 +283,190 @@ async def _anthropic_chat(target: Target, req: Any, messages: List[Any]) -> Dict
     })
 
 
+async def _iter_sse_data(response: httpx.Response) -> AsyncIterator[str]:
+    """Yield one SSE event payload at a time.
+
+    The OpenAI and Anthropic streams put one JSON object per event, but SSE
+    framing allows a payload to span several `data:` lines. Accumulating until
+    the blank separator keeps that legal framing intact.
+    """
+    data: List[str] = []
+    async for line in response.aiter_lines():
+        if line == "":
+            if data:
+                yield "\n".join(data)
+                data.clear()
+            continue
+        if line.startswith(":"):
+            continue
+        field, _, value = line.partition(":")
+        if field != "data":
+            continue
+        data.append(value[1:] if value.startswith(" ") else value)
+    if data:
+        yield "\n".join(data)
+
+
+def _openai_stream_payload(target: Target, req: Any, messages: List[Any]) -> Dict[str, Any]:
+    payload = {
+        "model": target.model,
+        "messages": _clean_messages(messages),
+        "temperature": req.temperature if req.temperature is not None else 0.7,
+        "max_tokens": req.max_tokens or 4096,
+        "stream": True,
+    }
+    if req.top_p is not None:
+        payload["top_p"] = req.top_p
+    if req.stop is not None:
+        payload["stop"] = req.stop
+    if getattr(req, "tools", None):
+        payload["tools"] = req.tools
+    if getattr(req, "tool_choice", None):
+        payload["tool_choice"] = req.tool_choice
+    return payload
+
+
+async def _openai_compat_stream(target: Target, req: Any, messages: List[Any]) -> AsyncIterator[Dict[str, Any]]:
+    payload = _openai_stream_payload(target, req, messages)
+    headers = {"Authorization": f"Bearer {target.api_key}"}
+    stream_id = _new_id()
+    created = int(time.time())
+    saw_chunk = False
+    finish_seen = False
+    async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, trust_env=False) as client:
+        try:
+            async with client.stream("POST", f"{target.base}/chat/completions", json=payload, headers=headers) as r:
+                if r.status_code != 200:
+                    body = await r.aread()
+                    raise BackendError(f"Cloud upstream HTTP {r.status_code}: {body[:300]!s}")
+                async for data in _iter_sse_data(r):
+                    if data.strip() == "[DONE]":
+                        break
+                    try:
+                        obj = json.loads(data)
+                    except json.JSONDecodeError as e:
+                        raise BackendError(f"Cloud upstream sent malformed SSE data: {e}") from e
+                    if "error" in obj:
+                        raise BackendError(f"Cloud upstream stream error: {str(obj['error'])[:300]}")
+                    obj.setdefault("id", stream_id)
+                    obj.setdefault("object", "chat.completion.chunk")
+                    obj.setdefault("created", created)
+                    obj.setdefault("model", target.model)
+                    saw_chunk = True
+                    for choice in obj.get("choices") or []:
+                        if choice.get("finish_reason") is not None:
+                            finish_seen = True
+                    yield obj
+        except httpx.HTTPError as e:
+            raise BackendError(f"Cloud upstream stream error: {e}", status_code=502) from e
+    if not saw_chunk:
+        raise BackendError("Cloud upstream stream ended without data")
+    if not finish_seen:
+        yield {
+            "id": stream_id, "object": "chat.completion.chunk",
+            "created": created, "model": target.model,
+            "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+        }
+
+
+def _anthropic_stop_reason(reason: str) -> str:
+    return {
+        "end_turn": "stop",
+        "stop_sequence": "stop",
+        "max_tokens": "length",
+        "tool_use": "tool_calls",
+    }.get(reason or "", "stop")
+
+
+async def _anthropic_stream(target: Target, req: Any, messages: List[Any]) -> AsyncIterator[Dict[str, Any]]:
+    system_parts = [m.content for m in messages if m.role == "system" and isinstance(m.content, str)]
+    system = system_parts[-1] if system_parts else ""
+    anthropic_msgs = [
+        {"role": m.role, "content": m.content}
+        for m in messages
+        if m.role in ("user", "assistant")
+    ]
+    payload = {
+        "model": target.model,
+        "max_tokens": req.max_tokens or 4096,
+        "messages": anthropic_msgs,
+        "temperature": req.temperature if req.temperature is not None else 1.0,
+        "stream": True,
+    }
+    if system:
+        payload["system"] = system
+    headers = {"x-api-key": target.api_key, "anthropic-version": "2023-06-01"}
+    stream_id = _new_id()
+    created = int(time.time())
+    finish_reason = "stop"
+    usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+    saw_chunk = False
+    async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, trust_env=False) as client:
+        try:
+            async with client.stream("POST", f"{target.base}/v1/messages", json=payload, headers=headers) as r:
+                if r.status_code != 200:
+                    body = await r.aread()
+                    raise BackendError(f"Anthropic HTTP {r.status_code}: {body[:300]!s}")
+                async for data in _iter_sse_data(r):
+                    try:
+                        obj = json.loads(data)
+                    except json.JSONDecodeError as e:
+                        raise BackendError(f"Anthropic sent malformed SSE data: {e}") from e
+                    typ = obj.get("type")
+                    if typ == "error":
+                        raise BackendError(f"Anthropic stream error: {str(obj.get('error'))[:300]}")
+                    if typ == "message_start":
+                        msg = obj.get("message") or {}
+                        u = msg.get("usage") or {}
+                        usage["prompt_tokens"] = int(u.get("input_tokens", 0) or 0)
+                        usage["total_tokens"] = usage["prompt_tokens"]
+                        saw_chunk = True
+                        yield {
+                            "id": stream_id, "object": "chat.completion.chunk",
+                            "created": created, "model": target.model,
+                            "choices": [{"index": 0, "delta": {"role": "assistant", "content": ""}, "finish_reason": None}],
+                        }
+                    elif typ == "content_block_delta":
+                        delta = obj.get("delta") or {}
+                        if delta.get("type") != "text_delta":
+                            continue
+                        saw_chunk = True
+                        yield {
+                            "id": stream_id, "object": "chat.completion.chunk",
+                            "created": created, "model": target.model,
+                            "choices": [{"index": 0, "delta": {"content": delta.get("text", "")}, "finish_reason": None}],
+                        }
+                    elif typ == "message_delta":
+                        delta = obj.get("delta") or {}
+                        finish_reason = _anthropic_stop_reason(delta.get("stop_reason", ""))
+                        u = obj.get("usage") or {}
+                        usage["completion_tokens"] = int(u.get("output_tokens", 0) or 0)
+                        usage["total_tokens"] = usage["prompt_tokens"] + usage["completion_tokens"]
+                    elif typ == "message_stop":
+                        break
+        except httpx.HTTPError as e:
+            raise BackendError(f"Anthropic stream error: {e}", status_code=502) from e
+    if not saw_chunk:
+        raise BackendError("Anthropic stream ended without data")
+    yield {
+        "id": stream_id, "object": "chat.completion.chunk",
+        "created": created, "model": target.model,
+        "choices": [{"index": 0, "delta": {}, "finish_reason": finish_reason}],
+        "usage": usage,
+    }
+
+
+async def cloud_stream(target: Target, req: Any, messages: List[Any]) -> AsyncIterator[Dict[str, Any]]:
+    if not target.api_key:
+        raise BackendError("Cloud backend: missing API key")
+    if target.kind == "anthropic":
+        async for chunk in _anthropic_stream(target, req, messages):
+            yield chunk
+        return
+    async for chunk in _openai_compat_stream(target, req, messages):
+        yield chunk
+
+
 async def cloud_chat(target: Target, req: Any, messages: List[Any]) -> Dict[str, Any]:
     if not target.api_key:
         raise BackendError("Cloud backend: missing API key")

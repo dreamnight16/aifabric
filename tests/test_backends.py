@@ -67,7 +67,7 @@ class _AsyncClient:
         return self.post_resp
 
     def stream(self, method, url, **k):
-        _records["post_kwargs"].append({"url": url, "method": method})
+        _records["post_kwargs"].append({"url": url, "method": method, **k})
         return _StreamCM(self.stream_resp)
 
 
@@ -170,6 +170,84 @@ async def test_ollama_stream_non200_raises():
     t = Target(node_id="AAA", node_key="self", model="qwen3.5:9b", kind="ollama", base="http://x")
     with pytest.raises(BackendError):
         async for _ in ollama_stream(t, req(), [ChatMessage(role="user", content="hi")]):
+            pass
+
+
+# ---------------------------------------------------------------- cloud_stream
+def _sse(*events):
+    lines = []
+    for event in events:
+        lines.append("data: " + event)
+        lines.append("")
+    return lines
+
+
+async def test_cloud_stream_openai_forwards_chunks():
+    _AsyncClient.stream_resp = _Resp(status=200, lines=_sse(
+        '{"id":"c1","choices":[{"index":0,"delta":{"role":"assistant","content":"Hel"},"finish_reason":null}]}',
+        '{"id":"c1","choices":[{"index":0,"delta":{"content":"lo"},"finish_reason":"stop"}]}',
+        "[DONE]",
+    ))
+    t = Target(node_key="cloud:deepseek", node_name="deepseek", model="deepseek-chat", kind="openai",
+               base="https://api.deepseek.com/v1", api_key="k")
+    chunks = [c async for c in backends.cloud_stream(t, req(), [ChatMessage(role="user", content="hi")])]
+    assert "".join(c["choices"][0]["delta"].get("content", "") for c in chunks) == "Hello"
+    assert chunks[0]["object"] == "chat.completion.chunk"
+    assert chunks[0]["model"] == "deepseek-chat"
+    sent = _records["post_kwargs"][0]
+    assert sent["json"]["stream"] is True
+    assert sent["headers"]["Authorization"] == "Bearer k"
+    assert _records["clients"][0]["trust_env"] is False
+
+
+async def test_cloud_stream_openai_non200_raises_before_first_chunk():
+    _AsyncClient.stream_resp = _Resp(status=429, text="rate limited")
+    t = Target(node_key="cloud:deepseek", node_name="deepseek", model="deepseek-chat", kind="openai",
+               base="https://api.deepseek.com/v1", api_key="k")
+    with pytest.raises(BackendError) as e:
+        async for _ in backends.cloud_stream(t, req(), [ChatMessage(role="user", content="hi")]):
+            pass
+    assert "429" in e.value.message
+
+
+async def test_cloud_stream_openai_adds_finish_when_upstream_omits_it():
+    _AsyncClient.stream_resp = _Resp(status=200, lines=_sse(
+        '{"choices":[{"index":0,"delta":{"content":"x"},"finish_reason":null}]}',
+        "[DONE]",
+    ))
+    t = Target(node_key="cloud:deepseek", node_name="deepseek", model="deepseek-chat", kind="openai",
+               base="https://api.deepseek.com/v1", api_key="k")
+    chunks = [c async for c in backends.cloud_stream(t, req(), [ChatMessage(role="user", content="hi")])]
+    assert chunks[-1]["choices"][0]["finish_reason"] == "stop"
+    assert chunks[-1]["choices"][0]["delta"] == {}
+
+
+async def test_cloud_stream_anthropic_maps_text_and_usage():
+    _AsyncClient.stream_resp = _Resp(status=200, lines=_sse(
+        '{"type":"message_start","message":{"usage":{"input_tokens":4}}}',
+        '{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"claude says"}}',
+        '{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":3}}',
+        '{"type":"message_stop"}',
+    ))
+    t = Target(node_key="cloud:anthropic", node_name="anthropic", model="claude-sonnet-5", kind="anthropic",
+               base="https://api.anthropic.com/v1", api_key="k")
+    chunks = [c async for c in backends.cloud_stream(
+        t, req(), [ChatMessage(role="system", content="sys"), ChatMessage(role="user", content="hi")])]
+    assert chunks[0]["choices"][0]["delta"]["role"] == "assistant"
+    assert chunks[1]["choices"][0]["delta"]["content"] == "claude says"
+    assert chunks[-1]["choices"][0]["finish_reason"] == "stop"
+    assert chunks[-1]["usage"]["total_tokens"] == 7
+    sent = _records["post_kwargs"][0]
+    assert sent["json"]["stream"] is True
+    assert sent["json"]["system"] == "sys"
+    assert sent["headers"]["x-api-key"] == "k"
+
+
+async def test_cloud_stream_missing_key_raises():
+    t = Target(node_key="cloud:deepseek", node_name="deepseek", model="m", kind="openai",
+               base="https://api.deepseek.com/v1", api_key="")
+    with pytest.raises(BackendError):
+        async for _ in backends.cloud_stream(t, req(), [ChatMessage(role="user", content="hi")]):
             pass
 
 

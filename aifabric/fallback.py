@@ -9,13 +9,11 @@ than being swallowed as "peer down".
 """
 from __future__ import annotations
 
-import time
-import uuid
 from typing import Any, AsyncIterator, Dict, List, Tuple
 
 import httpx
 
-from .backends import (Target, cloud_chat, ollama_stream, ollama_typed)
+from .backends import Target, cloud_chat, cloud_stream, ollama_stream, ollama_typed
 from .errors import BackendError, NoBackendAvailable
 from .peers import PeerRegistry
 
@@ -44,40 +42,26 @@ async def run_chat(targets: List[Target], req: Any, messages: List[Any],
     raise NoBackendAvailable(str(last_err) if last_err else "no candidates")
 
 
-# ---------------------------------------------------------- streaming helpers
-def _chunk_from_result(result: Dict[str, Any], target: Target) -> Dict[str, Any]:
-    """Turn a non-streaming completion into a single chat.completion.chunk so a
-    cloud backend (which we don't stream through run_stream) still yields valid
-    SSE frames to the client."""
-    message = (result.get("choices") or [{}])[0].get("message") or {}
-    return {
-        "id": result.get("id") or f"chatcmpl-{uuid.uuid4().hex[:24]}",
-        "object": "chat.completion.chunk",
-        "created": result.get("created", int(time.time())),
-        "model": result.get("model", target.model),
-        "choices": [{"index": 0, "delta": message, "finish_reason": result.get("choices", [{}])[0].get("finish_reason", "stop")}],
-        "usage": result.get("usage"),
-    }
-
-
 async def run_stream(targets: List[Target], req: Any, messages: List[Any],
                      registry: PeerRegistry) -> AsyncIterator[Tuple[Dict[str, Any], Target]]:
-    """Stream from the first target that opens a connection without error.
+    """Stream from the first target that produces a chunk.
 
     Contract: once a chunk is yielded we commit (no mid-stream switch). A target
-    may only be skipped if it fails *before* the first chunk is emitted.
+    may only be skipped if it fails *before* the first chunk is emitted. Cloud
+    providers stream through the same path as Ollama; a fallback to cloud is not
+    a single synthetic chunk any more.
     """
     last_err: Exception | None = None
     for target in targets:
         started = False
         try:
-            if target.kind != "ollama":
-                result = await dispatch_chat(target, req, messages)
-                yield _chunk_from_result(result, target), target
-                return
-            async for chunk in ollama_stream(target, req, messages):
+            stream = ollama_stream(target, req, messages) if target.kind == "ollama" \
+                else cloud_stream(target, req, messages)
+            async for chunk in stream:
                 started = True
                 yield chunk, target
+            if not started:
+                raise BackendError("stream ended without any chunk")
             return
         except RETRYABLE as e:
             last_err = e

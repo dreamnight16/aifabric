@@ -117,7 +117,9 @@ A request flows through the gateway like this:
 Two safety properties matter for streaming: a stream is only switched *before*
 the first chunk is emitted. Once the gateway has sent the client its first
 token, it is committed to that source — a client cannot rewind a partial SSE
-stream, so mid-stream failover is deliberately avoided.
+stream, so mid-stream failover is deliberately avoided. Cloud providers stream
+through the same path: OpenAI-compatible and Anthropic SSE are translated chunk
+by chunk, not collapsed into one synthetic chunk.
 
 ---
 

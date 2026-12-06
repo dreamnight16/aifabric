@@ -282,12 +282,17 @@ client gets a `NoBackendAvailable` error.
 for target in targets:
     started = False
     try:
-        for chunk in ollama_stream(target, ...):
+        stream = ollama_stream(target, ...) if target.kind == "ollama" \
+            else cloud_stream(target, ...)
+        async for chunk in stream:
             started = True
             yield chunk, target     # ← first chunk handed to client
+        if not started:
+            raise BackendError("stream ended without any chunk")
         return
     except RETRYABLE as e:
-        registry.mark_failed(target.node_key)
+        if target.kind == "ollama":
+            registry.mark_failed(target.node_key)
         if started:
             raise                  # COMMITTED: cannot fall back now
         # else: no chunk emitted yet → fall through to next candidate
@@ -298,9 +303,10 @@ The contract is precisely three rules:
 1. A target may be skipped **only if it fails before the first chunk**.
 2. Once `started` is true and a chunk has been yielded, a failure is fatal
    and re-raised — never a silent mid-stream switch.
-3. Cloud targets (which are not natively streamed) are converted into a single
-   synthetic `chat.completion.chunk` so a non-streaming cloud call still
-   produces valid SSE frames to the client.
+3. Cloud targets use the same streaming path (`cloud_stream`) as Ollama:
+   OpenAI-compatible and Anthropic SSE are translated chunk by chunk. A cloud
+   target that fails before its first chunk — connection, non-2xx status, or an
+   empty stream — is still skipped.
 
 This gives **failover before first byte, stability after first byte**.
 
@@ -508,7 +514,7 @@ The Python package (`aifabric/`) organizes the responsibilities above:
 | `config` | Load + validate YAML (`gateway`, `self`, `peers[]`, `discovery`, `cloud`, `routing`, `classify`); enforce the loopback/api-key/cluster-key security rules |
 | `peers` | The peer registry: self + seeds + gossip upserts + TTL eviction, plus liveness (`is_available`) and `mark_failed` backoff state |
 | `routing` | Build the ordered target list (classify → capacity order → caps) |
-| `backends` | `Target` model and transports: `ollama_stream` / `ollama_typed` / `cloud_chat` |
+| `backends` | `Target` model and transports: `ollama_stream` / `ollama_typed` / `cloud_stream` / `cloud_chat` |
 | `classify` | Prompt → `TaskType` heuristics (optional model pass) |
 | `errors` | `BackendError`, `NoBackendAvailable`, and the retryable-vs-bug distinction |
 | `schemas` | OpenAI-compatible request models + `task` / `prefer` overrides |
