@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- The 8 MiB request-body limit now counts bytes at the ASGI receive boundary, so
+  a chunked request without `Content-Length` is rejected with `413` before the
+  JSON body is built.
+- Closing a streaming client aborts the upstream provider stream instead of
+  leaving the httpx response and its socket open.
+
 ### Changed
 
 - Cloud providers now stream natively. OpenAI-compatible and Anthropic SSE are

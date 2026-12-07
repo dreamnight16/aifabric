@@ -164,6 +164,25 @@ async def test_run_stream_falls_through_before_first_chunk(monkeypatch):
     assert reg.failed == ["a"]
 
 
+async def test_run_stream_closes_upstream_when_consumer_stops(monkeypatch):
+    """Closing the outer stream (client gone) must close the upstream generator."""
+    state = {"closed": False}
+
+    async def gen(target, req, messages):
+        try:
+            yield {"choices": [{"index": 0, "delta": {"content": "a"}}]}
+            yield {"choices": [{"index": 0, "delta": {"content": "b"}}]}
+        finally:
+            state["closed"] = True
+
+    monkeypatch.setattr("aifabric.fallback.ollama_stream", gen)
+    stream = fb.run_stream([tgt("a")], req(), [], RegistryStub())
+    first = await stream.__anext__()
+    assert first[0]["choices"][0]["delta"]["content"] == "a"
+    await stream.aclose()
+    assert state["closed"] is True
+
+
 async def test_run_stream_all_fail_raises(monkeypatch):
     async def gen(target, req, messages):
         raise fb.BackendError("all down")

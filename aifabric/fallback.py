@@ -57,9 +57,12 @@ async def run_stream(targets: List[Target], req: Any, messages: List[Any],
         try:
             stream = ollama_stream(target, req, messages) if target.kind == "ollama" \
                 else cloud_stream(target, req, messages)
-            async for chunk in stream:
-                started = True
-                yield chunk, target
+            try:
+                async for chunk in stream:
+                    started = True
+                    yield chunk, target
+            finally:
+                await stream.aclose()
             if not started:
                 raise BackendError("stream ended without any chunk")
             return

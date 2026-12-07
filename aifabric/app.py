@@ -34,6 +34,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import ValidationError
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from .backends import HTTP_TIMEOUT, build_targets_from_plan
 from .classify import TaskType, classify
@@ -55,6 +56,77 @@ MAX_REQUEST_BODY_BYTES = 8 * 1024 * 1024
 
 
 # ------------------------------------------------------------------ helpers
+class _BodyTooLarge(Exception):
+    pass
+
+
+class _BodyLimitMiddleware:
+    """Enforce MAX_REQUEST_BODY_BYTES even when the client omits Content-Length.
+
+    Content-Length is only a hint: a chunked request can exceed it or leave the
+    header out. Counting bytes at the ASGI receive boundary is the only place
+    that catches both cases before the JSON parser builds a full object.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    @staticmethod
+    async def _reject(send: Send) -> None:
+        body = json.dumps({"error": {"message": "request body too large",
+                                     "type": "request_too_large",
+                                     "code": "request_too_large"}}).encode()
+        await send({"type": "http.response.start", "status": 413,
+                    "headers": [(b"content-type", b"application/json")]})
+        await send({"type": "http.response.body", "body": body})
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        headers = dict(scope.get("headers") or [])
+        declared = headers.get(b"content-length", b"")
+        if declared.isdigit() and int(declared) > MAX_REQUEST_BODY_BYTES:
+            await self._reject(send)
+            return
+
+        received = 0
+        response_started = False
+        replaced = False
+
+        async def limited_receive() -> dict:
+            nonlocal received
+            message = await receive()
+            if message["type"] == "http.request":
+                received += len(message.get("body", b""))
+                if received > MAX_REQUEST_BODY_BYTES:
+                    # FastAPI converts exceptions raised while parsing the body
+                    # into a generic 400. Record the real cause so the response
+                    # can be replaced with 413 instead.
+                    scope["aifabric.body_too_large"] = True
+                    raise _BodyTooLarge
+            return message
+
+        async def tracked_send(message: dict) -> None:
+            nonlocal response_started, replaced
+            if message["type"] == "http.response.start":
+                if scope.get("aifabric.body_too_large"):
+                    replaced = True
+                    await self._reject(send)
+                    return
+                response_started = True
+            if replaced:
+                return
+            await send(message)
+
+        try:
+            await self.app(scope, limited_receive, tracked_send)
+        except _BodyTooLarge:
+            if response_started or replaced:
+                raise
+            await self._reject(send)
+
+
 def _check_auth(settings: Settings, request: Request) -> None:
     expected = settings.gateway.resolved_api_key()
     if not expected:
@@ -62,6 +134,28 @@ def _check_auth(settings: Settings, request: Request) -> None:
     token = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
     if not hmac.compare_digest(token, expected):
         raise AuthenticationRequired()
+
+
+async def _sse_stream(request: Request, targets, req, messages, registry, counter):
+    """Serialize chunks to SSE, stopping when the client has gone away.
+
+    The upstream generator is closed in the finally block so an aborted
+    downstream connection does not leave an httpx stream (and its socket) open.
+    """
+    stream = run_stream(targets, req, messages, registry)
+    try:
+        async for chunk, target in stream:
+            if await request.is_disconnected():
+                return
+            yield f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
+        yield "data: [DONE]\n\n"
+    except GatewayError as e:
+        counter["errors"] += 1
+        err = {"error": {"message": e.message, "type": e.code, "code": e.code}}
+        yield f"data: {json.dumps(err, ensure_ascii=False)}\n\n"
+        yield "data: [DONE]\n\n"
+    finally:
+        await stream.aclose()
 
 
 def _check_cluster(settings: Settings, request: Request, body: Optional[dict] = None) -> None:
@@ -176,17 +270,12 @@ def create_app(
                     pass
 
     app = FastAPI(title="aifabric", version="0.1.0", lifespan=lifespan)
+    # Body limit is inner so a 413 still passes back through CORS and remains
+    # readable by a browser client.
+    app.add_middleware(_BodyLimitMiddleware)
     if settings.gateway.cors_origins:
         app.add_middleware(CORSMiddleware, allow_origins=settings.gateway.cors_origins,
                            allow_methods=["*"], allow_headers=["*"], expose_headers=["*"])
-
-    @app.middleware("http")
-    async def body_limit(request: Request, call_next):
-        cl = request.headers.get("content-length", "")
-        if cl.isdigit() and int(cl) > MAX_REQUEST_BODY_BYTES:
-            return JSONResponse(status_code=413, content={
-                "error": {"message": "request body too large", "type": "request_too_large", "code": "request_too_large"}})
-        return await call_next(request)
 
     # ---------------------------------------------------------- maintenance
     async def _maintenance(settings: Settings, registry: PeerRegistry, gpu_monitor: LocalGpuMonitor):
@@ -354,17 +443,9 @@ def create_app(
         log.info("task=%s plan=%s", task.value, [(t.node_key, t.model) for t in targets])
 
         if req.stream:
-            async def stream_gen():
-                try:
-                    async for chunk, target in run_stream(targets, req, messages, registry):
-                        yield f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
-                    yield "data: [DONE]\n\n"
-                except GatewayError as e:
-                    counter["errors"] += 1
-                    err = {"error": {"message": e.message, "type": e.code, "code": e.code}}
-                    yield f"data: {json.dumps(err, ensure_ascii=False)}\n\n"
-                    yield "data: [DONE]\n\n"
-            return StreamingResponse(stream_gen(), media_type="text/event-stream")
+            return StreamingResponse(
+                _sse_stream(request, targets, req, messages, registry, counter),
+                media_type="text/event-stream")
 
         try:
             result, target = await run_chat(targets, req, messages, registry)

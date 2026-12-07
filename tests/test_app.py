@@ -4,7 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from aifabric.config import Models, PeerConfig, Settings, GatewayConfig
-from aifabric.app import _RateLimiter, create_app
+from aifabric.app import _RateLimiter, _sse_stream, create_app
 
 
 def make_settings(bind="127.0.0.1", api_key=""):
@@ -159,6 +159,50 @@ def test_body_limit_rejects_oversized():
     r = c.post("/v1/chat/completions", content=big,
                headers={"content-type": "application/json"})
     assert r.status_code == 413
+
+
+def test_body_limit_rejects_chunked_without_content_length():
+    """A chunked body that omits Content-Length must still hit the 8 MiB cap."""
+    c = TestClient(create_app(make_settings()))
+
+    def chunks():
+        for _ in range(9):
+            yield b"x" * (1024 * 1024)
+
+    r = c.post("/v1/chat/completions", content=chunks(),
+               headers={"content-type": "application/json"})
+    assert r.status_code == 413
+    assert r.json()["error"]["code"] == "request_too_large"
+
+
+async def test_sse_stream_stops_and_closes_upstream_on_disconnect(monkeypatch):
+    """Once the client is gone, stop yielding and close the upstream generator."""
+    state = {"closed": False, "chunks": 0}
+
+    async def fake_run_stream(targets, req, messages, registry):
+        try:
+            for i in range(3):
+                state["chunks"] += 1
+                yield {"choices": [{"delta": {"content": str(i)}}]}, None
+        finally:
+            state["closed"] = True
+
+    class FakeRequest:
+        def __init__(self):
+            self.calls = 0
+
+        async def is_disconnected(self):
+            self.calls += 1
+            return self.calls > 1
+
+    monkeypatch.setattr("aifabric.app.run_stream", fake_run_stream)
+    out = [item async for item in _sse_stream(
+        FakeRequest(), [], object(), [], None, {"errors": 0})]
+
+    assert len(out) == 1
+    assert "data: " in out[0]
+    assert "[DONE]" not in "".join(out)
+    assert state["closed"] is True
 
 
 # ------------------------------------------------------------- rate limiting
