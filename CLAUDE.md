@@ -1,10 +1,10 @@
 # AIFabric
 
-**Version:** 0.1.0 | **Ports:** gateway `:4000`, node-agent `:9888` | **Stack:** Python 3.10+ / FastAPI / httpx / pydantic v2 / uvicorn / pyyaml
+**Version:** 0.2.0 | **Ports:** gateway `:4000`, node-agent `:9888` | **Stack:** Python 3.10+ / FastAPI / httpx / pydantic v2 / uvicorn / pyyaml
 
 ## What
 
-A decentralized AI compute fabric with an OpenAI-compatible API. It is modality-agnostic by design; in `0.1.0` the implemented payload is text LLM inference. Every node is a symmetric peer: it serves local Ollama inference, advertises its own GPU state, routes each request to itself or any available peer, fails over among peers, then to a cloud provider. No central coordinator or control plane.
+A decentralized AI compute fabric with an OpenAI-compatible API. It is modality-agnostic by design; in `0.2.0` the implemented payload is text LLM inference. Every node is a symmetric peer: it serves local Ollama inference, advertises its own GPU state, routes each request to itself or any available peer, fails over among peers, then to a cloud provider. No central coordinator or control plane.
 
 ## Quick Start
 

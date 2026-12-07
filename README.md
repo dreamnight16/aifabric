@@ -20,7 +20,7 @@ compute of the whole fabric.
 
 - **Modality-agnostic fabric.** The peer-discovery, routing, and failover layers
   don't care what a payload is — they move *compute* around. The **first (and, as
-  of `0.1.0`, only) implemented payload is text LLM inference** via Ollama and
+  of `0.2.0`, only) implemented payload is text LLM inference** via Ollama and
   OpenAI-compatible cloud providers. Add an image, embedding, or speech backend
   and the same fabric carries it — but that is future work, not a live feature.
 - **Not an inference engine.** AIFabric doesn't serve models itself; it routes to
@@ -377,7 +377,7 @@ two-node, placeholder-credential template). Every setting is documented in
 
 ## Current limitations
 
-aifabric is `0.1.0` and some config fields exist for forward-compatibility but
+aifabric is `0.2.0` and some config fields exist for forward-compatibility but
 are **inert** — they are declared in the schema and defaulted, but not yet
 honoured by the runtime. Enabling them has no effect. Where a doc describes one
 as live, treat the code as authoritative. The canonical list lives in the
