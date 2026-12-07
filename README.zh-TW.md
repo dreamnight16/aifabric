@@ -8,6 +8,10 @@ AIFabric 將執行本地推論的機器接到同一個 OpenAI 相容端點。每
 
 把任意一個 OpenAI 相容用戶端指到任何一台節點，它就能透明地用到整張算力網路的算力。
 
+![帶有並行准入的請求生命週期](docs/images/admission-flow.svg)
+
+*路由完成後、呼叫後端之前檢查准入。限制以閘道行程計算；閘道不會在對等節點上預留容量。*
+
 ## 它是什麼、不是什麼
 
 - **與模態無關的網路。** 節點發現、路由、容錯移轉這些層級不在乎載荷是什麼——它們只搬*算了*。**第一種（也是 `0.1.0` 裡唯一的）已實作的載荷是文字 LLM 推論**，走 Ollama 與 OpenAI 相容的雲端廠商。以後接上影像、向量、語音後端，同一張網路照樣扛得住——但那是往後的工作，不是現成功能。
@@ -217,7 +221,7 @@ curl http://node-a:4000/v1/chat/completions \
 | `POST` | `/v1/chat/completions` | OpenAI 相容的對話補全（串流與非串流） |
 | `POST` | `/v1/completions` | OpenAI 相容的舊版補全 |
 | `GET`  | `/v1/models` | 整張網路可用的模型（需 `api_key`） |
-| `GET`  | `/v1/metrics` | 請求/錯誤計數與節點快照（需 `api_key`） |
+| `GET`  | `/v1/metrics` | 請求/錯誤計數、准入快照與節點快照（需 `api_key`） |
 | `GET`  | `/health` | 閘道存活探測（免鑑權） |
 | `GET`  | `/status` | 閘道、節點、路由健康總覽（需 `cluster_key`） |
 | `GET`  | `/v1/peers` | 本閘道目前認識的對等節點（需 `cluster_key`） |
@@ -230,7 +234,7 @@ curl http://node-a:4000/v1/chat/completions \
 | `GET`  | `/metrics` | 每節點遙測（GPU 使用率/記憶體、模型）。除非綁迴路且沒設 key，否則需 `cluster_key`。 |
 | `GET`  | `/health` | 節點代理存活探測（免鑑權，最小化） |
 
-錯誤以 OpenAI 風格的信封回傳，配標準狀態碼——`401` 表示壞/缺 `api_key` 或 `cluster_key`，`429` 表示命中速率限制，`413` 表示請求主體過大，`502` 表示後端失敗，`503` 表示計畫裡沒有目標能完成該請求。
+錯誤以 OpenAI 風格的信封回傳，配標準狀態碼——`401` 表示壞/缺 `api_key` 或 `cluster_key`，`429` 表示命中速率限制，`413` 表示請求主體過大，`502` 表示後端失敗，`503` 表示准入失敗（佇列滿時 `server_busy`，等待逾時時 `queue_timeout`）或計畫裡沒有目標能完成該請求。
 
 ---
 
@@ -285,6 +289,7 @@ aifabric 保持與 OpenAI 線上相容，並給請求/回應載荷加了幾個�
 - **雲端憑證從不存放**在 `config.yaml`。每個雲端廠商從 `provider.api_key_env` 指定的環境變數裡讀 key（如 `ANTHROPIC_API_KEY`、`DEEPSEEK_API_KEY`、`KIMI_API_KEY`）。
 - 永遠不要提交 `config.yaml` 或任何 `.env`。儲存庫忽略這兩者。
 - **速率限制預設關閉**，啟用時（`routing.rate_per_minute`）是*每個直接用戶端主機*一個桶。路由器刻意**不信任** `X-Forwarded-For`——那是一個用戶端能偽造的標頭——所以放在反向代理後面時，所有用戶端共用一個桶。若需要按使用者額度，請在前面加一個按用戶端的限流器。
+- **有界准入預設關閉**；將 `routing.max_inflight` 設為大於 0 可限制本閘道行程內同時派送到後端的請求數。最多 `routing.max_waiters` 個請求依 FIFO 等待 `routing.queue_timeout_s` 秒；佇列滿回傳 `503 server_busy`，等待逾時回傳 `503 queue_timeout`。串流回應在串流結束、用戶端斷線或取消前一直持有槽位。這是**行程內限制，不是叢集配額**：對等目標由閘道直接連線，本閘道不會在對等節點上預留容量。
 - 請求主體上限 8 MiB（超過回傳 `413`），在任何解析之前強制執行。
 
 隨附範本是 `examples/config.single-node.yaml`（迴路、免鑑權——最快的試用方式）和 `examples/config.example.yaml`（完整雙節點、佔位憑證範本）。每個設定都記錄在 [`docs/config-reference.md`](docs/config-reference.zh-TW.md)。
@@ -300,6 +305,8 @@ aifabric 是 `0.1.0`，有些設定欄位是為了向前相容而存在，其實
 - `classify.locale`、`classify.keyword_file`——聲明了，沒讀；分類器內建中文+英文關鍵字表。
 - `gateway.max_request_tokens`——聲明了，沒強制。
 - 未知模型的請求回傳 `503`（沒有後端相符），而不是 `404` `ModelNotFound`——`errors.py` 裡的型別化錯誤存在，但從未被拋出。
+
+准入上限是生效的，但刻意只作用於本行程：它是行程內保護，不是叢集配額，也不在對等節點上預留容量。
 
 ---
 

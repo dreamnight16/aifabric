@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Bounded admission in each gateway process: `routing.max_inflight` caps
+  concurrent backend dispatches, `routing.max_waiters` caps the FIFO wait
+  queue, and `routing.queue_timeout_s` bounds each wait. Rejections use
+  OpenAI-style `503` errors with `code: server_busy` or `code: queue_timeout`.
+  Admission is off by default; limits are per process, not cluster-wide.
+  `/v1/metrics` exposes an `admission` snapshot.
+
 ### Fixed
 
 - The 8 MiB request-body limit now counts bytes at the ASGI receive boundary, so

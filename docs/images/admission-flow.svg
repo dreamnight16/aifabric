@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="450" viewBox="0 0 1200 450" role="img" aria-labelledby="title desc">
+  <title id="title">AIFabric request lifecycle with bounded admission</title>
+  <desc id="desc">A client request passes through gateway validation and routing, then through an admission gate before reaching an Ollama or cloud backend. The gate admits up to max_inflight requests, queues up to max_waiters, and rejects a full queue with 503 server_busy or a wait timeout with 503 queue_timeout. Slots are released when the response or stream ends, the client disconnects, or the request is cancelled.</desc>
+  <rect width="1200" height="450" fill="#ffffff"/>
+  <text x="40" y="42" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="700" fill="#111827">AIFabric request lifecycle</text>
+  <text x="40" y="70" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#475569">Bounded admission runs after routing and before backend dispatch.</text>
+
+  <g font-family="Segoe UI, Arial, sans-serif">
+    <rect x="40" y="105" width="150" height="130" rx="8" fill="#f8fafc" stroke="#94a3b8"/>
+    <text x="56" y="132" font-size="16" font-weight="700" fill="#0f172a">Client</text>
+    <text x="56" y="158" font-size="12.5" fill="#334155">OpenAI-compatible</text>
+    <text x="56" y="176" font-size="12.5" fill="#334155">request</text>
+
+    <rect x="230" y="105" width="200" height="130" rx="8" fill="#f8fafc" stroke="#94a3b8"/>
+    <text x="246" y="132" font-size="16" font-weight="700" fill="#0f172a">Gateway</text>
+    <text x="246" y="158" font-size="12.5" fill="#334155">api_key check</text>
+    <text x="246" y="176" font-size="12.5" fill="#334155">8 MiB body limit</text>
+    <text x="246" y="194" font-size="12.5" fill="#334155">schema validation</text>
+
+    <rect x="470" y="105" width="200" height="130" rx="8" fill="#f8fafc" stroke="#94a3b8"/>
+    <text x="486" y="132" font-size="16" font-weight="700" fill="#0f172a">Routing</text>
+    <text x="486" y="158" font-size="12.5" fill="#334155">classify prompt</text>
+    <text x="486" y="176" font-size="12.5" fill="#334155">rank peers, GPU, cloud</text>
+    <text x="486" y="194" font-size="12.5" fill="#334155">ordered plan</text>
+
+    <rect x="710" y="105" width="230" height="130" rx="8" fill="#ecfdf5" stroke="#0f766e" stroke-width="2"/>
+    <text x="726" y="132" font-size="16" font-weight="700" fill="#064e3b">Admission</text>
+    <text x="726" y="158" font-size="12.5" fill="#134e4a">max_inflight slots</text>
+    <text x="726" y="176" font-size="12.5" fill="#134e4a">FIFO waiters</text>
+    <text x="726" y="194" font-size="12.5" fill="#134e4a">queue_timeout_s</text>
+
+    <rect x="980" y="105" width="180" height="130" rx="8" fill="#f8fafc" stroke="#94a3b8"/>
+    <text x="996" y="132" font-size="16" font-weight="700" fill="#0f172a">Backend</text>
+    <text x="996" y="158" font-size="12.5" fill="#334155">Ollama self/peer</text>
+    <text x="996" y="176" font-size="12.5" fill="#334155">cloud provider</text>
+  </g>
+
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#475569"/>
+    </marker>
+  </defs>
+  <g stroke="#475569" stroke-width="2" marker-end="url(#arrow)">
+    <line x1="192" y1="170" x2="222" y2="170"/>
+    <line x1="432" y1="170" x2="462" y2="170"/>
+    <line x1="672" y1="170" x2="702" y2="170"/>
+    <line x1="942" y1="170" x2="972" y2="170"/>
+  </g>
+
+  <rect x="40" y="270" width="1120" height="150" rx="10" fill="#f8fafc" stroke="#cbd5e1"/>
+  <text x="60" y="296" font-family="Segoe UI, Arial, sans-serif" font-size="15" font-weight="700" fill="#0f172a">Admission gate details</text>
+
+  <g font-family="Segoe UI, Arial, sans-serif">
+    <rect x="60" y="310" width="330" height="62" rx="7" fill="#ffffff" stroke="#cbd5e1"/>
+    <text x="74" y="332" font-size="13" font-weight="700" fill="#0f172a">Slot available</text>
+    <text x="74" y="352" font-size="12" fill="#334155">inflight++ and dispatch immediately.</text>
+
+    <rect x="420" y="310" width="330" height="62" rx="7" fill="#ffffff" stroke="#cbd5e1"/>
+    <text x="434" y="332" font-size="13" font-weight="700" fill="#0f172a">All slots busy, queue has room</text>
+    <text x="434" y="352" font-size="12" fill="#334155">FIFO wait up to queue_timeout_s.</text>
+
+    <rect x="780" y="310" width="350" height="62" rx="7" fill="#fff7ed" stroke="#c2410c"/>
+    <text x="794" y="332" font-size="13" font-weight="700" fill="#7c2d12">Queue full or wait timeout</text>
+    <text x="794" y="352" font-size="12" fill="#7c2d12">503 server_busy / queue_timeout.</text>
+  </g>
+
+  <g font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#475569">
+    <text x="60" y="394">A slot is released on non-stream completion, stream end, client disconnect, or cancellation.</text>
+    <text x="60" y="412">Limits are per gateway process, not a cluster-wide quota; max_inflight=0 disables admission.</text>
+  </g>
+</svg>

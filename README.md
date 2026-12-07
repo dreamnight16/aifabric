@@ -12,6 +12,10 @@ the router tries the next one and only then considers a configured cloud fallbac
 Point any OpenAI-compatible client at one node and it can transparently use the
 compute of the whole fabric.
 
+![Request lifecycle with bounded admission](docs/images/admission-flow.svg)
+
+*Admission is checked after routing and before backend dispatch. Limits apply per gateway process; the gateway does not reserve capacity on peers.*
+
 ## What it is, and what it isn't
 
 - **Modality-agnostic fabric.** The peer-discovery, routing, and failover layers
@@ -263,7 +267,7 @@ plan — including cloud, if `cloud.enabled: true`.
 | `POST` | `/v1/chat/completions` | OpenAI-compatible chat completions (streaming and non-streaming) |
 | `POST` | `/v1/completions` | OpenAI-compatible legacy completions |
 | `GET`  | `/v1/models` | Models available across the mesh (`api_key`-gated) |
-| `GET`  | `/v1/metrics` | Request/error counters and a peer snapshot (`api_key`-gated) |
+| `GET`  | `/v1/metrics` | Request/error counters, admission snapshot, and a peer snapshot (`api_key`-gated) |
 | `GET`  | `/health` | Gateway liveness probe (unauthenticated) |
 | `GET`  | `/status` | Gateway, peer, and routing health overview (`cluster_key`-gated) |
 | `GET`  | `/v1/peers` | Peers currently known to this gateway (`cluster_key`-gated) |
@@ -278,8 +282,9 @@ plan — including cloud, if `cloud.enabled: true`.
 
 Errors are returned as OpenAI-style envelopes with standard status codes —
 `401` for a bad/absent `api_key` or `cluster_key`, `429` when the rate limit is
-hit, `413` for an oversized body, `502` for a backend failure, and `503` when
-no target in the plan could complete the request.
+hit, `413` for an oversized body, `502` for a backend failure, and `503` for
+admission (`server_busy` when the queue is full, `queue_timeout` when a wait
+expires) or when no target in the plan could complete the request.
 
 ---
 
@@ -352,6 +357,14 @@ Verify the mesh is populated with `aifabric peers` on any node.
   router deliberately does **not** trust `X-Forwarded-For` — a header a client
   can forge — so behind a reverse proxy every client shares one bucket. Put a
   per-client limiter in front if you need per-user quotas.
+- **Bounded admission is off by default**; set `routing.max_inflight` > 0 to cap
+  concurrent backend dispatches in this gateway process. Up to
+  `routing.max_waiters` requests wait FIFO for `routing.queue_timeout_s`; a full
+  queue returns `503 server_busy`, and a timed-out wait returns
+  `503 queue_timeout`. Streaming responses hold their slot until the stream ends,
+  the client disconnects, or it is cancelled. This is **not a cluster-wide
+  quota**: peer targets are contacted directly and this gateway reserves no
+  capacity on them.
 - Request bodies are capped at 8 MiB (`413` beyond that), enforced before any
   parsing.
 
@@ -380,6 +393,9 @@ as live, treat the code as authoritative. The canonical list lives in the
 - `gateway.max_request_tokens` — declared, not enforced.
 - Unknown-model requests return `503` (no backend matched), not a `404`
   `ModelNotFound` — the typed error exists in `errors.py` but is never raised.
+
+The admission cap is live but intentionally local: it is a per-process guard,
+not a cluster-wide quota or a reservation on peers.
 
 ---
 

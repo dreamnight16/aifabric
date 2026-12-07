@@ -110,6 +110,9 @@
 | `prefer_hint` | `str` | `auto` | *宣言済み・未読。* |
 | `timeout_s` | `float` | `30` | *宣言済み・未読。* 実際の送信タイムアウトは `backends.HTTP_TIMEOUT`（接続5秒、読み取り600秒）。 |
 | `rate_per_minute` | `int` | `0` | *クライアントホストごと*の毎分リクエスト上限（`0` = 無効）。直接ホストごとに1バケット。`X-Forwarded-For` は意図的に信用されません。 |
+| `max_inflight` | `int` | `0` | このゲートウェイプロセスが同時にバックエンドへディスパッチするリクエスト上限（`0` = 無効）。 |
+| `max_waiters` | `int` | `0` | FIFO でスロットを待つリクエスト上限（`max_inflight > 0` が必要）。 |
+| `queue_timeout_s` | `float` | `5` | 待機者が待てる最大秒数（`max_waiters > 0` のとき `> 0` が必要）。 |
 
 ## 分類
 

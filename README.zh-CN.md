@@ -8,6 +8,10 @@ AIFabric 把运行本地推理的机器接到同一个 OpenAI 兼容端点后面
 
 把任意一个 OpenAI 兼容客户端指到任何一台节点，它就能透明地用上整张算力网络的算力。
 
+![带并发准入的请求生命周期](docs/images/admission-flow.svg)
+
+*路由完成后、调用后端之前检查准入。限制按网关进程计算；网关不会在对等节点上预留容量。*
+
 ## 它是什么，不是什么
 
 - **与模态无关的网络。** 节点发现、路由、故障转移这一层层不关心载荷是什么——它们只搬运*算力*。**第一种（也是 `0.1.0` 里唯一的）已实现载荷是文本大模型推理**，走 Ollama 和 OpenAI 兼容的云厂商。以后接上图像、向量、语音后端，同一张网络照样能扛——但那是后续工作，不是现成功能。
@@ -217,7 +221,7 @@ curl http://node-a:4000/v1/chat/completions \
 | `POST` | `/v1/chat/completions` | OpenAI 兼容的对话补全（流式与非流式） |
 | `POST` | `/v1/completions` | OpenAI 兼容的旧版补全 |
 | `GET`  | `/v1/models` | 整张网络可用的模型（需 `api_key`） |
-| `GET`  | `/v1/metrics` | 请求/错误计数与节点快照（需 `api_key`） |
+| `GET`  | `/v1/metrics` | 请求/错误计数、准入快照与节点快照（需 `api_key`） |
 | `GET`  | `/health` | 网关存活探测（免鉴权） |
 | `GET`  | `/status` | 网关、节点、路由健康总览（需 `cluster_key`） |
 | `GET`  | `/v1/peers` | 本网关当前认识的对等节点（需 `cluster_key`） |
@@ -230,7 +234,7 @@ curl http://node-a:4000/v1/chat/completions \
 | `GET`  | `/metrics` | 每节点遥测（GPU 利用率/显存、模型）。除非绑回环且没配 key，否则需 `cluster_key`。 |
 | `GET`  | `/health` | 节点代理存活探测（免鉴权，最小化） |
 
-错误以 OpenAI 风格的信封返回，配标准状态码——`401` 表示坏/缺 `api_key` 或 `cluster_key`，`429` 表示命中速率限制，`413` 表示请求体过大，`502` 表示后端失败，`503` 表示计划里没有目标能完成该请求。
+错误以 OpenAI 风格的信封返回，配标准状态码——`401` 表示坏/缺 `api_key` 或 `cluster_key`，`429` 表示命中速率限制，`413` 表示请求体过大，`502` 表示后端失败，`503` 表示准入失败（队列满时 `server_busy`，等待超时时 `queue_timeout`）或计划里没有目标能完成该请求。
 
 ---
 
@@ -285,6 +289,7 @@ aifabric 保持与 OpenAI 线上兼容，并给请求/响应载荷加了几个�
 - **云凭证从不存放在** `config.yaml`。每个云厂商从 `provider.api_key_env` 指定的环境变量里读 key（如 `ANTHROPIC_API_KEY`、`DEEPSEEK_API_KEY`、`KIMI_API_KEY`）。
 - 永远不要提交 `config.yaml` 或任何 `.env`。仓库忽略这两者。
 - **速率限制默认关闭**，启用时（`routing.rate_per_minute`）是*每个直连客户端主机*一个桶。路由器刻意**不信任** `X-Forwarded-For`——那是一个客户端能伪造的请求头——所以放在反向代理后面时，所有客户端共用一个桶。若需要按用户配额，请在前面加一个按客户端的限流器。
+- **有界准入默认关闭**；将 `routing.max_inflight` 设为大于 0 可限制本网关进程内同时派发到后端的请求数。最多 `routing.max_waiters` 个请求按 FIFO 等待 `routing.queue_timeout_s` 秒；队列满返回 `503 server_busy`，等待超时返回 `503 queue_timeout`。流式响应在流结束、客户端断开或取消前一直持有槽位。这是**进程内限制，不是集群配额**：对等目标由网关直接连接，本网关不会在对等节点上预留容量。
 - 请求体上限 8 MiB（超过返回 `413`），在任何解析之前强制。
 
 随附模板是 `examples/config.single-node.yaml`（回环、免鉴权——最快的试用方式）和 `examples/config.example.yaml`（完整双节点、占位凭证模板）。每个设置都记录在 [`docs/config-reference.md`](docs/config-reference.zh-CN.md)。
@@ -300,6 +305,8 @@ aifabric 是 `0.1.0`，有些配置字段是为了向前兼容而存在，其实
 - `classify.locale`、`classify.keyword_file`——声明了，没读；分类器自带中文+英文关键词表。
 - `gateway.max_request_tokens`——声明了，没强制。
 - 未知模型的请求返回 `503`（没有后端匹配），而不是 `404` `ModelNotFound`——`errors.py` 里的类型化错误存在，但从未被抛出。
+
+准入上限是生效的，但刻意只作用于本进程：它是进程内保护，不是集群配额，也不在对等节点上预留容量。
 
 ---
 

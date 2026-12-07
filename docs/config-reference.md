@@ -117,6 +117,9 @@ the edge.
 | `prefer_hint` | `str` | `auto` | *Declared; not yet read.* |
 | `timeout_s` | `float` | `30` | *Declared; not yet read.* The real outbound timeout is `backends.HTTP_TIMEOUT` (connect 5s, read 600s). |
 | `rate_per_minute` | `int` | `0` | Per-**client-host** request cap per minute (`0` = disabled). One bucket per direct host; `X-Forwarded-For` is intentionally not trusted. |
+| `max_inflight` | `int` | `0` | Max concurrent backend dispatches held by this gateway process (`0` = disabled). |
+| `max_waiters` | `int` | `0` | Max requests waiting FIFO for a slot (requires `max_inflight > 0`). |
+| `queue_timeout_s` | `float` | `5` | Max seconds a waiter may wait (must be `> 0` when `max_waiters > 0`). |
 
 ## Classify
 

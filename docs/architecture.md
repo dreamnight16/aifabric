@@ -258,6 +258,30 @@ boundary, and it only ever *de-ranks self*. It never sends load elsewhere on a
 read failure — if sampling fails, the node assumes it is not busy and keeps
 the request local rather than gratuitously offloading.
 
+### 4.5 Bounded admission and backpressure
+
+Admission is checked after auth, request validation and routing, and before
+`run_chat` / `run_stream` touches a backend. It is off by default
+(`routing.max_inflight: 0`). When enabled, at most `max_inflight` requests may
+hold a slot in the gateway process; up to `max_waiters` more wait FIFO for a
+slot, each for at most `queue_timeout_s`. A full wait queue returns
+`503 server_busy`; an expired wait returns `503 queue_timeout`.
+
+The slot belongs to the whole response, not to one backend attempt: a stream
+holds it until the stream ends, the client disconnects, or the request is
+cancelled; a non-stream response holds it until `run_chat` returns. The legacy
+`/v1/completions` handler takes the same lease around its direct Ollama call.
+Release is
+idempotent and hands the slot directly to the oldest waiter, so a waiter never
+has to race a new arrival. All state lives on the event loop; no global lock
+serializes request handling.
+
+The limit is **per gateway process**, not a cluster-wide quota. A gateway
+dispatches a peer target directly to that peer's Ollama endpoint rather than
+through the peer's gateway, so the receiving node's own `max_inflight` does not
+apply to that call, and this gateway reserves no capacity on the peer. Use a
+front proxy or per-deployment limits if you need a fabric-wide cap.
+
 ---
 
 ## 5. Commit-on-first-chunk failover
