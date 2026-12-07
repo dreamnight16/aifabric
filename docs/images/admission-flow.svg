@@ -53,7 +53,7 @@
   <g font-family="Segoe UI, Arial, sans-serif">
     <rect x="60" y="310" width="330" height="62" rx="7" fill="#ffffff" stroke="#cbd5e1"/>
     <text x="74" y="332" font-size="13" font-weight="700" fill="#0f172a">Slot available</text>
-    <text x="74" y="352" font-size="12" fill="#334155">inflight++ and dispatch immediately.</text>
+    <text x="74" y="352" font-size="12" fill="#334155">Increments inflight, then dispatches.</text>
 
     <rect x="420" y="310" width="330" height="62" rx="7" fill="#ffffff" stroke="#cbd5e1"/>
     <text x="434" y="332" font-size="13" font-weight="700" fill="#0f172a">All slots busy, queue has room</text>
