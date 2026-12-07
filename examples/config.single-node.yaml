@@ -68,6 +68,11 @@ routing:
   max_hops: 2
   classify_with_model: false
   rate_per_minute: 0
+  # Bounded admission (0 = disabled). When enabled, max_waiters requests may
+  # wait FIFO for up to queue_timeout_s; a full queue returns 503 server_busy.
+  max_inflight: 0
+  max_waiters: 0
+  queue_timeout_s: 5.0
 
 classify:
   locale: zh

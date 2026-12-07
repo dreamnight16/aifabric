@@ -178,6 +178,13 @@ routing:
   classify_with_model: false
   # Per-client-IP request cap per minute (0 = disabled).
   rate_per_minute: 0
+  # Bounded admission (0 = disabled). When enabled, at most max_inflight
+  # backend dispatches run concurrently; max_waiters requests may wait FIFO
+  # for up to queue_timeout_s. Full queue -> 503 server_busy, timeout ->
+  # queue_timeout. Limits are per gateway process, not cluster-wide.
+  max_inflight: 0
+  max_waiters: 0
+  queue_timeout_s: 5.0
 
 # -----------------------------------------------------------------------------
 # classify — keyword/rule request classification (used when

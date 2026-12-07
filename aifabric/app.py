@@ -38,11 +38,19 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import ValidationError
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from .admission import AdmissionController, AdmissionLease
 from .backends import HTTP_TIMEOUT
 from .classify import classify
 from .common import LOCAL_HOSTS
 from .config import Settings
-from .errors import AuthenticationRequired, BackendError, GatewayError, NoBackendAvailable
+from .errors import (
+    AuthenticationRequired,
+    BackendError,
+    GatewayError,
+    NoBackendAvailable,
+    QueueTimeout,
+    ServerBusy,
+)
 from .fallback import run_chat, run_stream
 from .gpu import LocalGpuMonitor, local_gpu_threshold
 from .peers import PeerRegistry
@@ -171,6 +179,25 @@ async def _sse_stream(request: Request, targets, req, messages, registry, counte
         await stream.aclose()
 
 
+class _AdmissionStreamingResponse(StreamingResponse):
+    """Release the admission slot when the streaming response truly ends.
+
+    StreamingResponse returns only after the response body finishes, so both
+    a normal end and a client disconnect land here. The lease is idempotent, so
+    the stream and the route cannot double-release the same slot.
+    """
+
+    def __init__(self, *args, lease: AdmissionLease, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self._lease = lease
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self._lease.release()
+
+
 def _check_cluster(settings: Settings, request: Request, body: dict | None = None) -> None:
     """Peers must present the cluster_key to announce or read the peer list."""
     expected = settings.self.cluster_key
@@ -257,6 +284,11 @@ def create_app(
     registry = registry or PeerRegistry(settings)
     gpu_monitor = gpu_monitor or LocalGpuMonitor(local_gpu_threshold(settings))
     limiter = _RateLimiter(settings.routing.rate_per_minute)
+    admission = AdmissionController(
+        settings.routing.max_inflight,
+        settings.routing.max_waiters,
+        settings.routing.queue_timeout_s,
+    )
     counter = {"requests": 0, "errors": 0}
 
     @asynccontextmanager
@@ -381,6 +413,7 @@ def create_app(
             "self_id": registry.self_id,
             "requests_total": counter["requests"],
             "errors_total": counter["errors"],
+            "admission": admission.snapshot(),
             "peers": registry.snapshot(),
         }
 
@@ -500,10 +533,17 @@ def create_app(
 
         log.info("task=%s plan=%s", task.value, [(t.node_key, t.model) for t in targets])
 
+        try:
+            lease = await admission.acquire()
+        except (ServerBusy, QueueTimeout):
+            counter["errors"] += 1
+            raise
+
         if req.stream:
-            return StreamingResponse(
+            return _AdmissionStreamingResponse(
                 _sse_stream(request, targets, req, messages, registry, counter),
                 media_type="text/event-stream",
+                lease=lease,
             )
 
         try:
@@ -511,6 +551,8 @@ def create_app(
         except NoBackendAvailable as e:
             counter["errors"] += 1
             return _openai_error(e)
+        finally:
+            lease.release()
         return JSONResponse(result)
 
     @app.post("/v1/completions")
@@ -548,6 +590,11 @@ def create_app(
         if req.max_tokens:
             payload["options"]["num_predict"] = req.max_tokens
         try:
+            lease = await admission.acquire()
+        except (ServerBusy, QueueTimeout):
+            counter["errors"] += 1
+            raise
+        try:
             async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, trust_env=False) as client:
                 r = await client.post(f"{self_cfg.ollama_base}/api/generate", json=payload)
             if r.status_code != 200:
@@ -555,6 +602,8 @@ def create_app(
             return JSONResponse(r.json())
         except httpx.HTTPError as e:
             return _openai_error(BackendError(str(e), status_code=502))
+        finally:
+            lease.release()
 
     @app.exception_handler(GatewayError)
     async def gateway_error_handler(request: Request, exc: GatewayError):

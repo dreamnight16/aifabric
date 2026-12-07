@@ -16,11 +16,12 @@ from __future__ import annotations
 
 import contextlib
 import json
+import math
 import os
 import uuid
 from pathlib import Path
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from .common import (
     DEFAULT_DISCOVERY,
@@ -154,6 +155,20 @@ class CloudConfig(BaseModel):
     providers: dict[str, CloudProvider] = Field(default_factory=dict)
 
 
+def validate_admission_limits(max_inflight: int, max_waiters: int, queue_timeout_s: float) -> None:
+    """Reject admission settings that cannot have a coherent runtime meaning."""
+    if max_inflight < 0:
+        raise ValueError("routing.max_inflight must be >= 0")
+    if max_waiters < 0:
+        raise ValueError("routing.max_waiters must be >= 0")
+    if not math.isfinite(queue_timeout_s) or queue_timeout_s < 0:
+        raise ValueError("routing.queue_timeout_s must be finite and >= 0")
+    if max_inflight == 0 and max_waiters > 0:
+        raise ValueError("routing.max_waiters requires routing.max_inflight > 0")
+    if max_waiters > 0 and queue_timeout_s <= 0:
+        raise ValueError("routing.queue_timeout_s must be > 0 when routing.max_waiters > 0")
+
+
 class RoutingConfig(BaseModel):
     max_hops: int = DEFAULT_MAX_HOPS
     max_attempts: int = 0  # cap on plan targets tried per request; 0 = unlimited
@@ -161,6 +176,19 @@ class RoutingConfig(BaseModel):
     prefer_hint: str = "auto"
     timeout_s: float = 30.0
     rate_per_minute: int = 0  # per-client-IP request cap; 0 = disabled
+
+    # Admission control is opt-in so existing single-node deployments keep
+    # their previous unbounded behavior. Values are validated at construction
+    # and again when create_app() builds the controller, because tests and
+    # embedding code may mutate a Settings instance after validation.
+    max_inflight: int = Field(default=0, ge=0)
+    max_waiters: int = Field(default=0, ge=0)
+    queue_timeout_s: float = Field(default=5.0, ge=0)
+
+    @model_validator(mode="after")
+    def _validate_admission(self) -> RoutingConfig:
+        validate_admission_limits(self.max_inflight, self.max_waiters, self.queue_timeout_s)
+        return self
 
 
 class ClassifyConfig(BaseModel):

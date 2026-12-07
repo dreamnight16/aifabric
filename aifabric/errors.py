@@ -24,6 +24,18 @@ class NoBackendAvailable(GatewayError):
     message = "No backend in the routing plan could complete the request."
 
 
+class ServerBusy(GatewayError):
+    status_code = 503
+    code = "server_busy"
+    message = "Gateway concurrency limit reached; retry later."
+
+
+class QueueTimeout(GatewayError):
+    status_code = 503
+    code = "queue_timeout"
+    message = "Timed out waiting for a concurrency slot."
+
+
 class BackendError(GatewayError):
     status_code = 502
     code = "backend_error"
