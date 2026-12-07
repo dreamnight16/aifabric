@@ -319,6 +319,7 @@ aifabric 是 `0.1.0`，有些配置字段是为了向前兼容而存在，其实
 - [`docs/peer-discovery.md`](docs/peer-discovery.zh-CN.md) —— 节点如何互相发现与忘记
 - [`docs/security.md`](docs/security.zh-CN.md) —— 安全契约与威胁模型
 - [`docs/setup-generic.md`](docs/setup-generic.zh-CN.md) —— 跨平台多节点安装
+- [`docs/socket-integration.md`](docs/socket-integration.md) —— 真实 socket 的准入/SSE 测试及其边界（英文）
 
 本文档是起点。
 

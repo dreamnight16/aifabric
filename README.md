@@ -408,6 +408,7 @@ Detailed guides live in [`docs/`](docs/):
 - [`docs/peer-discovery.md`](docs/peer-discovery.md) — how nodes find and forget each other
 - [`docs/security.md`](docs/security.md) — the security contract and threat model
 - [`docs/setup-generic.md`](docs/setup-generic.md) — cross-platform multi-node setup
+- [`docs/socket-integration.md`](docs/socket-integration.md) — real-socket admission/SSE tests and what they do not prove
 
 This README is the starting point.
 

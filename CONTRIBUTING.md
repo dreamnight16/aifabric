@@ -147,6 +147,12 @@ pytest tests/test_routing.py
 pytest tests/test_routing.py::test_fails_over_to_cloud
 ```
 
+Admission, SSE disconnect, and peer failover also have real-socket tests in
+`tests/test_socket_integration.py`. They start uvicorn on ephemeral ports and
+use independent `httpx` clients instead of `TestClient`; see
+[`docs/socket-integration.md`](docs/socket-integration.md) for the cases,
+commands, and the boundary between the real gateway path and the fake upstream.
+
 Follow the **AAA** (Arrange–Act–Assert) pattern and write tests first (TDD) for new behavior. Prefer the compact `assert` style with descriptive test names.
 
 ---

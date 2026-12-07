@@ -319,6 +319,7 @@ aifabric 是 `0.1.0`，有些設定欄位是為了向前相容而存在，其實
 - [`docs/peer-discovery.md`](docs/peer-discovery.zh-TW.md) —— 節點如何互相發現與忘記
 - [`docs/security.md`](docs/security.zh-TW.md) —— 安全契約與威脅模型
 - [`docs/setup-generic.md`](docs/setup-generic.zh-TW.md) —— 跨平台多節點安裝
+- [`docs/socket-integration.md`](docs/socket-integration.md) —— 真實 socket 的准入/SSE 測試及其邊界（英文）
 
 本文檔是起點。
 

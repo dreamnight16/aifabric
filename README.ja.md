@@ -320,6 +320,7 @@ aifabric は `0.1.0` で、一部の設定フィールドは前方互換のた�
 - [`docs/peer-discovery.md`](docs/peer-discovery.ja.md) —— ノードがどう互いを発見し忘れるか
 - [`docs/security.md`](docs/security.ja.md) —— セキュリティ契約と脅威モデル
 - [`docs/setup-generic.md`](docs/setup-generic.ja.md) —— クロスプラットフォームのマルチノード構築
+- [`docs/socket-integration.md`](docs/socket-integration.md) —— 実ソケットの准入/SSE テストとその境界（英語）
 
 この README が出発点です。
 
