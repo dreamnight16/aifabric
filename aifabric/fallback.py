@@ -7,9 +7,11 @@ stream). Peer transport failures are caught so a down peer moves to the next
 candidate; genuine bugs in the translation layer propagate loudly (→ 500) rather
 than being swallowed as "peer down".
 """
+
 from __future__ import annotations
 
-from typing import Any, AsyncIterator, Dict, List, Tuple
+from collections.abc import AsyncIterator
+from typing import Any
 
 import httpx
 
@@ -22,14 +24,15 @@ from .peers import PeerRegistry
 RETRYABLE = (httpx.HTTPError, BackendError, OSError)
 
 
-async def dispatch_chat(target: Target, req: Any, messages: List[Any]) -> Dict[str, Any]:
+async def dispatch_chat(target: Target, req: Any, messages: list[Any]) -> dict[str, Any]:
     if target.kind == "ollama":
         return await ollama_typed(target, req, messages)
     return await cloud_chat(target, req, messages)
 
 
-async def run_chat(targets: List[Target], req: Any, messages: List[Any],
-                   registry: PeerRegistry) -> Tuple[Dict[str, Any], Target]:
+async def run_chat(
+    targets: list[Target], req: Any, messages: list[Any], registry: PeerRegistry
+) -> tuple[dict[str, Any], Target]:
     last_err: Exception | None = None
     for target in targets:
         try:
@@ -42,8 +45,9 @@ async def run_chat(targets: List[Target], req: Any, messages: List[Any],
     raise NoBackendAvailable(str(last_err) if last_err else "no candidates")
 
 
-async def run_stream(targets: List[Target], req: Any, messages: List[Any],
-                     registry: PeerRegistry) -> AsyncIterator[Tuple[Dict[str, Any], Target]]:
+async def run_stream(
+    targets: list[Target], req: Any, messages: list[Any], registry: PeerRegistry
+) -> AsyncIterator[tuple[dict[str, Any], Target]]:
     """Stream from the first target that produces a chunk.
 
     Contract: once a chunk is yielded we commit (no mid-stream switch). A target
@@ -55,8 +59,11 @@ async def run_stream(targets: List[Target], req: Any, messages: List[Any],
     for target in targets:
         started = False
         try:
-            stream = ollama_stream(target, req, messages) if target.kind == "ollama" \
+            stream = (
+                ollama_stream(target, req, messages)
+                if target.kind == "ollama"
                 else cloud_stream(target, req, messages)
+            )
             try:
                 async for chunk in stream:
                     started = True

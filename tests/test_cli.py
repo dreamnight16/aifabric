@@ -1,6 +1,4 @@
-# -*- coding: utf-8 -*-
 """cli 模块测试: 子命令解析、无命令提示帮助、peers/models 输出、serve/agent 接线。"""
-import sys
 
 import pytest
 
@@ -9,17 +7,31 @@ from aifabric.config import Models, PeerConfig, Settings
 
 
 def make_settings():
-    return Settings(self=PeerConfig(name="node-a", node_id="AAA", address="127.0.0.1",
-                                    cluster_key="agent-secret", models=Models(default="qwen3.5:9b")),
-                    peers=[PeerConfig(name="node-b", node_id="BBB", address="100.1.2.3",
-                                      models=Models(simple="qwen3.5:4b"))])
+    return Settings(
+        self=PeerConfig(
+            name="node-a",
+            node_id="AAA",
+            address="127.0.0.1",
+            cluster_key="agent-secret",
+            models=Models(default="qwen3.5:9b"),
+        ),
+        peers=[
+            PeerConfig(
+                name="node-b",
+                node_id="BBB",
+                address="100.1.2.3",
+                models=Models(simple="qwen3.5:4b"),
+            )
+        ],
+    )
 
 
 def test_parser_creates_subcommands():
     p = cli.build_parser()
     for name in ("serve", "agent", "peers", "models"):
-        sub = next((a for a in p._subparsers._actions
-                    if getattr(a, "choices", None) and name in a.choices))
+        sub = next(
+            a for a in p._subparsers._actions if getattr(a, "choices", None) and name in a.choices
+        )
         assert name in sub.choices
 
 

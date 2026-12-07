@@ -13,16 +13,13 @@ Each plan item is self-describing (base/kind/model/api_key/node_id) so the
 executor needs no config lookup — that decouples routing from the centralized
 ``settings.nodes`` and lets any node terminate a plan it built for you.
 """
-from __future__ import annotations
 
-from typing import Dict, List, Optional
+from __future__ import annotations
 
 from .backends import Target
 from .classify import TaskType
 from .config import Settings, resolve_api_key
 from .peers import PeerRegistry, PeerState
-from .common import DEFAULT_MAX_HOPS
-
 
 _TASK_CAP = {
     TaskType.SIMPLE: "simple",
@@ -43,7 +40,7 @@ def model_for(cfg, cap: str) -> str:
     return getattr(cfg.models, cap, "") or cfg.models.default
 
 
-def _plan_item(state: PeerState, model: str) -> Dict:
+def _plan_item(state: PeerState, model: str) -> dict:
     """Build a self-describing plan item for a peer."""
     c = state.config
     return {
@@ -57,8 +54,9 @@ def _plan_item(state: PeerState, model: str) -> Dict:
     }
 
 
-def decide(task: TaskType, settings: Settings, registry: PeerRegistry,
-           self_busy: bool = False) -> List[Dict]:
+def decide(
+    task: TaskType, settings: Settings, registry: PeerRegistry, self_busy: bool = False
+) -> list[dict]:
     """Ordered best-first plan for a task, with symmetry + GPU-aware demotion.
 
     ``self_busy`` tells us the local GPU is saturated (from `LocalGpuMonitor`),
@@ -75,7 +73,7 @@ def decide(task: TaskType, settings: Settings, registry: PeerRegistry,
     others_simple = registry.candidates("simple", include_self=False)
 
     # ordered candidate pairs, de-duplicated on (node_id, model)
-    pairs: List[tuple[PeerState, str]] = []
+    pairs: list[tuple[PeerState, str]] = []
 
     def add(state: PeerState, model: str):
         if not model:
@@ -96,15 +94,15 @@ def decide(task: TaskType, settings: Settings, registry: PeerRegistry,
 
     elif task in (TaskType.REASONING, TaskType.CODE_DEBUG):
         if not self_busy:
-            add(self_state, self_model)          # local heavy reasoning first
-        for s in others:                          # peer reasoning (leads if local busy)
+            add(self_state, self_model)  # local heavy reasoning first
+        for s in others:  # peer reasoning (leads if local busy)
             add(s, model_for(s.config, "reasoning"))
         if not self_busy:
-            add(self_state, self_default)        # local default as a copy
+            add(self_state, self_default)  # local default as a copy
         for s in others_default:
             add(s, model_for(s.config, "default"))
         if self_busy:
-            add(self_state, self_default)        # busy: local default is last resort
+            add(self_state, self_default)  # busy: local default is last resort
 
     else:  # coding / agent / general
         if not self_busy:
@@ -113,15 +111,15 @@ def decide(task: TaskType, settings: Settings, registry: PeerRegistry,
             add(s, model_for(s.config, cap))
         for s in others_default:
             add(s, model_for(s.config, "default"))
-        for s in others_simple:                   # cheap escalation last
+        for s in others_simple:  # cheap escalation last
             add(s, model_for(s.config, "simple"))
         if self_busy:
-            add(self_state, self_default)         # busy: local default as last resort
+            add(self_state, self_default)  # busy: local default as last resort
 
     return [_plan_item(st, md) for st, md in pairs]
 
 
-def _cloud_item(name: str, settings: Settings) -> Optional[Dict]:
+def _cloud_item(name: str, settings: Settings) -> dict | None:
     provider = settings.cloud.providers.get(name)
     if not provider or not provider.enabled:
         return None
@@ -138,7 +136,7 @@ def _cloud_item(name: str, settings: Settings) -> Optional[Dict]:
     }
 
 
-def add_cloud_fallback(plan: List[Dict], settings: Settings) -> List[Dict]:
+def add_cloud_fallback(plan: list[dict], settings: Settings) -> list[dict]:
     """Append the origin's cloud providers as a last resort (no key → skip)."""
     result = list(plan)
     if not settings.cloud.enabled or not settings.cloud.providers:
@@ -150,8 +148,13 @@ def add_cloud_fallback(plan: List[Dict], settings: Settings) -> List[Dict]:
     return result
 
 
-def finalize_plan(task: TaskType, settings: Settings, registry: PeerRegistry,
-                  prefer: Optional[str] = None, self_busy: bool = False) -> List[Dict]:
+def finalize_plan(
+    task: TaskType,
+    settings: Settings,
+    registry: PeerRegistry,
+    prefer: str | None = None,
+    self_busy: bool = False,
+) -> list[dict]:
     plan = decide(task, settings, registry, self_busy=self_busy)
     if prefer:
         override = _resolve_prefer(prefer, registry)
@@ -162,7 +165,7 @@ def finalize_plan(task: TaskType, settings: Settings, registry: PeerRegistry,
     return plan
 
 
-def _cap_target(registry: PeerRegistry, cap: str, prefer_self: bool) -> Optional[Dict]:
+def _cap_target(registry: PeerRegistry, cap: str, prefer_self: bool) -> dict | None:
     """Resolve a capability to a concrete target WITHOUT default-model fallback.
 
     Only nodes that *declare* the capability (>= its exact model) qualify, so a
@@ -180,11 +183,9 @@ def _cap_target(registry: PeerRegistry, cap: str, prefer_self: bool) -> Optional
     return None
 
 
-def _resolve_prefer(prefer: str, registry: PeerRegistry) -> Optional[Dict]:
+def _resolve_prefer(prefer: str, registry: PeerRegistry) -> dict | None:
     """Map a `prefer` hint to a concrete self-describing target, or None."""
     p = prefer.strip().lower()
-    self_state = registry.self_state()
-    self_cfg = self_state.config
 
     if p in ("4b", "simple", "mini"):
         return _cap_target(registry, "simple", prefer_self=False)
@@ -196,14 +197,14 @@ def _resolve_prefer(prefer: str, registry: PeerRegistry) -> Optional[Dict]:
         return _cap_target(registry, "reasoning", prefer_self=True)
 
     # Interpret as an explicit model name: route to whichever node declares it.
-    for nid, s in registry._peers.items():
+    for _nid, s in registry._peers.items():
         for field_name in ("default", "general", "simple", "coding", "reasoning", "agent"):
             if p == getattr(s.config.models, field_name, ""):
                 return _plan_item(s, p)
     return None  # unknown hint → ignore (never misroute to arbitrary backup)
 
 
-def build_targets(plan: List[Dict]) -> List[Target]:
+def build_targets(plan: list[dict]) -> list[Target]:
     """Convenience: plan items → Target objects for the executor."""
     return [
         Target(

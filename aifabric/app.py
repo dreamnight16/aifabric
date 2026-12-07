@@ -19,15 +19,17 @@ interface REQUIRES an api_key (resolved from config or the AIFABRIC_API_KEY
 env). Peers must present the ``cluster_key`` to announce themselves or read
 ``/v1/peers``. Responses carry no topology markers.
 """
+
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hmac
 import json
 import logging
 import time
 from contextlib import asynccontextmanager
-from typing import Any, Awaitable, Callable, Dict, List, Optional
+from typing import Any
 
 import httpx
 from fastapi import FastAPI, Request
@@ -36,8 +38,9 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import ValidationError
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from .backends import HTTP_TIMEOUT, build_targets_from_plan
-from .classify import TaskType, classify
+from .backends import HTTP_TIMEOUT
+from .classify import classify
+from .common import LOCAL_HOSTS
 from .config import Settings
 from .errors import AuthenticationRequired, BackendError, GatewayError, NoBackendAvailable
 from .fallback import run_chat, run_stream
@@ -45,7 +48,6 @@ from .gpu import LocalGpuMonitor, local_gpu_threshold
 from .peers import PeerRegistry
 from .routing import build_targets, finalize_plan
 from .schemas import ChatCompletionRequest, CompletionRequest
-from .common import LOCAL_HOSTS
 
 log = logging.getLogger("aifabric")
 
@@ -73,11 +75,22 @@ class _BodyLimitMiddleware:
 
     @staticmethod
     async def _reject(send: Send) -> None:
-        body = json.dumps({"error": {"message": "request body too large",
-                                     "type": "request_too_large",
-                                     "code": "request_too_large"}}).encode()
-        await send({"type": "http.response.start", "status": 413,
-                    "headers": [(b"content-type", b"application/json")]})
+        body = json.dumps(
+            {
+                "error": {
+                    "message": "request body too large",
+                    "type": "request_too_large",
+                    "code": "request_too_large",
+                }
+            }
+        ).encode()
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 413,
+                "headers": [(b"content-type", b"application/json")],
+            }
+        )
         await send({"type": "http.response.body", "body": body})
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
@@ -144,7 +157,7 @@ async def _sse_stream(request: Request, targets, req, messages, registry, counte
     """
     stream = run_stream(targets, req, messages, registry)
     try:
-        async for chunk, target in stream:
+        async for chunk, _target in stream:
             if await request.is_disconnected():
                 return
             yield f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
@@ -153,12 +166,12 @@ async def _sse_stream(request: Request, targets, req, messages, registry, counte
         counter["errors"] += 1
         err = {"error": {"message": e.message, "type": e.code, "code": e.code}}
         yield f"data: {json.dumps(err, ensure_ascii=False)}\n\n"
-        yield "data: [DONE]\n\n"
+        return
     finally:
         await stream.aclose()
 
 
-def _check_cluster(settings: Settings, request: Request, body: Optional[dict] = None) -> None:
+def _check_cluster(settings: Settings, request: Request, body: dict | None = None) -> None:
     """Peers must present the cluster_key to announce or read the peer list."""
     expected = settings.self.cluster_key
     if not expected:
@@ -171,8 +184,8 @@ def _check_cluster(settings: Settings, request: Request, body: Optional[dict] = 
         raise AuthenticationRequired()
 
 
-def _extract_user_text(messages: List[Any]) -> str:
-    parts: List[str] = []
+def _extract_user_text(messages: list[Any]) -> str:
+    parts: list[str] = []
     for m in reversed(messages):
         if m.role != "user":
             continue
@@ -188,7 +201,7 @@ def _extract_user_text(messages: List[Any]) -> str:
     return "\n".join(parts)
 
 
-def _prepend_system(settings: Settings, messages: List[Any]) -> List[Any]:
+def _prepend_system(settings: Settings, messages: list[Any]) -> list[Any]:
     """Return a NEW messages list with the configured system prompt prepended."""
     extra = settings.gateway.extra_system_prompt.strip()
     if not extra:
@@ -202,9 +215,9 @@ def _prepend_system(settings: Settings, messages: List[Any]) -> List[Any]:
         if isinstance(content, str):
             out[0] = first.model_copy(update={"content": f"{content}\n\n{extra}".strip()})
         else:
-            out = [ChatMessage(role="system", content=extra)] + out
+            out = [ChatMessage(role="system", content=extra), *out]
         return out
-    return [ChatMessage(role="system", content=extra)] + out
+    return [ChatMessage(role="system", content=extra), *out]
 
 
 def _openai_error(exc: GatewayError) -> JSONResponse:
@@ -219,7 +232,7 @@ class _RateLimiter:
 
     def __init__(self, per_minute: int):
         self.per_minute = per_minute
-        self._hits: Dict[str, List[float]] = {}
+        self._hits: dict[str, list[float]] = {}
 
     def allow(self, key: str) -> bool:
         if self.per_minute <= 0:
@@ -236,8 +249,8 @@ class _RateLimiter:
 
 def create_app(
     settings: Settings,
-    registry: Optional[PeerRegistry] = None,
-    gpu_monitor: Optional[LocalGpuMonitor] = None,
+    registry: PeerRegistry | None = None,
+    gpu_monitor: LocalGpuMonitor | None = None,
     maintenance: bool = True,
 ) -> FastAPI:
     """Build a FastAPI app for one aifabric node. Pure factory — no globals."""
@@ -257,28 +270,38 @@ def create_app(
         task = None
         if maintenance:
             task = asyncio.create_task(_maintenance(settings, registry, gpu_monitor))
-        log.info("aifabric node up — self=%s bind=%s:%s peers=%s",
-                 registry.self_id, host, settings.gateway.port, len(settings.peers))
+        log.info(
+            "aifabric node up — self=%s bind=%s:%s peers=%s",
+            registry.self_id,
+            host,
+            settings.gateway.port,
+            len(settings.peers),
+        )
         try:
             yield
         finally:
             if task:
-                task.cancel();
-                try:
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
                     await task
-                except asyncio.CancelledError:
-                    pass
 
     app = FastAPI(title="aifabric", version="0.1.0", lifespan=lifespan)
     # Body limit is inner so a 413 still passes back through CORS and remains
     # readable by a browser client.
     app.add_middleware(_BodyLimitMiddleware)
     if settings.gateway.cors_origins:
-        app.add_middleware(CORSMiddleware, allow_origins=settings.gateway.cors_origins,
-                           allow_methods=["*"], allow_headers=["*"], expose_headers=["*"])
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=settings.gateway.cors_origins,
+            allow_methods=["*"],
+            allow_headers=["*"],
+            expose_headers=["*"],
+        )
 
     # ---------------------------------------------------------- maintenance
-    async def _maintenance(settings: Settings, registry: PeerRegistry, gpu_monitor: LocalGpuMonitor):
+    async def _maintenance(
+        settings: Settings, registry: PeerRegistry, gpu_monitor: LocalGpuMonitor
+    ):
         while True:
             await asyncio.sleep(settings.discovery.announce_interval_s)
             try:
@@ -325,7 +348,8 @@ def create_app(
             try:
                 async with httpx.AsyncClient(timeout=httpx.Timeout(5.0), trust_env=False) as client:
                     r = await client.post(
-                        f"{base}/v1/announce", json=body,
+                        f"{base}/v1/announce",
+                        json=body,
                         headers={"x-cluster-key": cluster} if cluster else {},
                     )
                     if r.status_code not in (200, 401, 403):
@@ -370,8 +394,16 @@ def create_app(
         _check_cluster(settings, request, body)
         nid = registry.merge_announce(body, time.time())
         if not nid:
-            return JSONResponse(status_code=400, content={
-                "error": {"message": "malformed announce payload", "type": "invalid_request", "code": "invalid_request"}})
+            return JSONResponse(
+                status_code=400,
+                content={
+                    "error": {
+                        "message": "malformed announce payload",
+                        "type": "invalid_request",
+                        "code": "invalid_request",
+                    }
+                },
+            )
         return {"ok": True, "node_id": nid, "self_id": registry.self_id}
 
     @app.get("/v1/models")
@@ -385,7 +417,9 @@ def create_app(
             if mid in seen or not mid:
                 return
             seen.add(mid)
-            data.append({"id": mid, "object": "model", "created": int(time.time()), "owned_by": owner})
+            data.append(
+                {"id": mid, "object": "model", "created": int(time.time()), "owned_by": owner}
+            )
 
         def peer_models(nid: str, cfg):
             for field in models_fields:
@@ -412,17 +446,41 @@ def create_app(
         _check_auth(settings, request)
         counter["requests"] += 1
         if not limiter.allow(request.client.host if request.client else "unknown"):
-            return JSONResponse(status_code=429, content={
-                "error": {"message": "rate limit exceeded", "type": "rate_limit", "code": "rate_limit"}})
+            return JSONResponse(
+                status_code=429,
+                content={
+                    "error": {
+                        "message": "rate limit exceeded",
+                        "type": "rate_limit",
+                        "code": "rate_limit",
+                    }
+                },
+            )
 
         try:
             req = ChatCompletionRequest(**body)
         except ValidationError as e:
-            return JSONResponse(status_code=400, content={
-                "error": {"message": str(e.errors()), "type": "invalid_request_error", "code": "invalid_request"}})
+            return JSONResponse(
+                status_code=400,
+                content={
+                    "error": {
+                        "message": str(e.errors()),
+                        "type": "invalid_request_error",
+                        "code": "invalid_request",
+                    }
+                },
+            )
         if not req.messages:
-            return JSONResponse(status_code=400, content={
-                "error": {"message": "messages is required", "type": "invalid_request_error", "code": "invalid_request"}})
+            return JSONResponse(
+                status_code=400,
+                content={
+                    "error": {
+                        "message": "messages is required",
+                        "type": "invalid_request_error",
+                        "code": "invalid_request",
+                    }
+                },
+            )
 
         messages = _prepend_system(settings, req.messages)
         prompt = _extract_user_text(messages)
@@ -436,7 +494,7 @@ def create_app(
         plan = finalize_plan(task, settings, registry, prefer=prefer, self_busy=self_busy)
         targets = build_targets(plan)
         if settings.routing.max_attempts > 0:
-            targets = targets[:max(1, settings.routing.max_attempts)]
+            targets = targets[: max(1, settings.routing.max_attempts)]
         if not targets:
             raise NoBackendAvailable("no targets configured")
 
@@ -445,10 +503,11 @@ def create_app(
         if req.stream:
             return StreamingResponse(
                 _sse_stream(request, targets, req, messages, registry, counter),
-                media_type="text/event-stream")
+                media_type="text/event-stream",
+            )
 
         try:
-            result, target = await run_chat(targets, req, messages, registry)
+            result, _target = await run_chat(targets, req, messages, registry)
         except NoBackendAvailable as e:
             counter["errors"] += 1
             return _openai_error(e)
@@ -460,16 +519,32 @@ def create_app(
         try:
             req = CompletionRequest(**body)
         except ValidationError as e:
-            return JSONResponse(status_code=400, content={
-                "error": {"message": str(e.errors()), "type": "invalid_request_error", "code": "invalid_request"}})
+            return JSONResponse(
+                status_code=400,
+                content={
+                    "error": {
+                        "message": str(e.errors()),
+                        "type": "invalid_request_error",
+                        "code": "invalid_request",
+                    }
+                },
+            )
 
         # Route to the self node's default model (or an explicit model on self).
         self_cfg = registry.self_state().config
-        model = req.model if req.model not in ("auto",) else (self_cfg.models.default or self_cfg.models.general)
+        model = (
+            req.model
+            if req.model not in ("auto",)
+            else (self_cfg.models.default or self_cfg.models.general)
+        )
         if not model:
             raise NoBackendAvailable("no local model configured")
-        payload = {"model": model, "prompt": req.prompt, "stream": False,
-                   "options": {"temperature": req.temperature} if req.temperature is not None else {}}
+        payload = {
+            "model": model,
+            "prompt": req.prompt,
+            "stream": False,
+            "options": {"temperature": req.temperature} if req.temperature is not None else {},
+        }
         if req.max_tokens:
             payload["options"]["num_predict"] = req.max_tokens
         try:
@@ -488,7 +563,15 @@ def create_app(
     @app.exception_handler(Exception)
     async def generic_handler(request: Request, exc: Exception):
         log.exception("unhandled error: %s", exc)
-        return JSONResponse(status_code=500, content={
-            "error": {"message": "internal server error", "type": "gateway_error", "code": "gateway_error"}})
+        return JSONResponse(
+            status_code=500,
+            content={
+                "error": {
+                    "message": "internal server error",
+                    "type": "gateway_error",
+                    "code": "gateway_error",
+                }
+            },
+        )
 
     return app

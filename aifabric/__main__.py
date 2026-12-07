@@ -1,4 +1,5 @@
 """Allow ``python -m aifabric`` as an alias for the CLI."""
+
 import sys
 
 from .cli import main

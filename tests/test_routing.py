@@ -1,24 +1,36 @@
-# -*- coding: utf-8 -*-
 """routing 模块测试: 去中心 plan 决策、prefer 精确选型、busy 降权、cloud 回退。"""
-import pytest
 
-from aifabric.config import Models, PeerConfig, Settings, CloudProvider, CloudConfig
+from aifabric.classify import TaskType
+from aifabric.config import CloudConfig, CloudProvider, Models, PeerConfig, Settings
 from aifabric.peers import PeerRegistry
 from aifabric.routing import finalize_plan, task_cap
-from aifabric.classify import TaskType
 
 
 def make_2_node_cloud(cloud=True):
-    selfcfg = PeerConfig(name="node-a", node_id="AAA", address="127.0.0.1",
-                         models=Models(default="qwen3.5:9b", reasoning="deepseek-r1:14b", coding="qwen3.5:9b"))
-    peer = PeerConfig(name="node-b", node_id="BBB", address="100.1.2.3",
-                      models=Models(simple="qwen3.5:4b", default="qwen3.5:9b"))
+    selfcfg = PeerConfig(
+        name="node-a",
+        node_id="AAA",
+        address="127.0.0.1",
+        models=Models(default="qwen3.5:9b", reasoning="deepseek-r1:14b", coding="qwen3.5:9b"),
+    )
+    peer = PeerConfig(
+        name="node-b",
+        node_id="BBB",
+        address="100.1.2.3",
+        models=Models(simple="qwen3.5:4b", default="qwen3.5:9b"),
+    )
     cloud_cfg = CloudConfig(
         enabled=cloud,
         order=["anthropic"],
-        providers={"anthropic": CloudProvider(name="anthropic", kind="anthropic",
-                                              base_url="https://api.anthropic.com/v1",
-                                              model="claude-sonnet-5", api_key_env="ANTHROPIC_API_KEY")},
+        providers={
+            "anthropic": CloudProvider(
+                name="anthropic",
+                kind="anthropic",
+                base_url="https://api.anthropic.com/v1",
+                model="claude-sonnet-5",
+                api_key_env="ANTHROPIC_API_KEY",
+            )
+        },
     )
     s = Settings(self=selfcfg, peers=[peer], cloud=cloud_cfg)
     return s, PeerRegistry(s)
@@ -41,7 +53,7 @@ def test_simple_prefers_cheap_peer_first():
     s, r = make_2_node_cloud(cloud=False)
     plan = finalize_plan(TaskType.SIMPLE, s, r)
     assert plan_keys(plan)[0] == ("BBB", "qwen3.5:4b")  # cheap peer leads
-    assert ("self", "qwen3.5:9b") in plan_keys(plan)    # escalate to local default
+    assert ("self", "qwen3.5:9b") in plan_keys(plan)  # escalate to local default
 
 
 def test_reasoning_prefers_local_model():
@@ -55,17 +67,17 @@ def test_reasoning_does_not_failover_without_peer_copy():
     s, r = make_2_node_cloud(cloud=False)
     plan = finalize_plan(TaskType.REASONING, s, r, self_busy=True)
     keys = plan_keys(plan)
-    assert ("BBB", "deepseek-r1:14b") not in keys       # peer can't serve it
-    assert ("self", "deepseek-r1:14b") not in keys      # busy demoted
-    assert ("self", "qwen3.5:9b") in keys               # local default as last resort
+    assert ("BBB", "deepseek-r1:14b") not in keys  # peer can't serve it
+    assert ("self", "deepseek-r1:14b") not in keys  # busy demoted
+    assert ("self", "qwen3.5:9b") in keys  # local default as last resort
 
 
 def test_busy_coding_demotes_self_and_keeps_last_resort():
     s, r = make_2_node_cloud(cloud=False)
     plan = finalize_plan(TaskType.CODING, s, r, self_busy=True)
     keys = plan_keys(plan)
-    assert keys[0][0] == "BBB"                          # peer leads when local busy
-    assert ("self", "qwen3.5:9b") in keys               # self still a fallback copy
+    assert keys[0][0] == "BBB"  # peer leads when local busy
+    assert ("self", "qwen3.5:9b") in keys  # self still a fallback copy
 
 
 def test_prefer_4b_selects_cheap_peer_exactly():
@@ -95,6 +107,7 @@ def test_prefer_unknown_ignored():
 
 def test_cloud_fallback_appended_when_enabled_with_key():
     import os
+
     os.environ["ANTHROPIC_API_KEY"] = "test-key"
     s, r = make_2_node_cloud(cloud=True)
     plan = finalize_plan(TaskType.SIMPLE, s, r)

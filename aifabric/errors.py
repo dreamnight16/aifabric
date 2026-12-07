@@ -1,4 +1,5 @@
 """Gateway-specific exceptions, mapped to OpenAI-compatible error envelopes."""
+
 from __future__ import annotations
 
 

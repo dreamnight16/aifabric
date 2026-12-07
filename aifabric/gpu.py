@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """GPU 感知路由: 探测本机 GPU 负载, 判断是否把本地请求切到备用节点。
 
 - 带回差(hysteresis): 忙/闲切换留缓冲, 避免在阈值边缘反复横跳。
@@ -6,12 +5,12 @@
 - 纯判定逻辑 ``decide()`` 与 IO 分离, 便于单测(见 tests/test_gpu.py)。
 - 所有阈值均为百分比, 可在 self.gpu 段里调(见 config.GPUThreshold)。
 """
+
 from __future__ import annotations
 
 import asyncio
 import shutil
 import time
-from typing import Optional
 
 from .config import GPUThreshold, Settings
 
@@ -37,13 +36,14 @@ def _parse(smi: str) -> dict:
     }
 
 
-async def _probe() -> Optional[dict]:
+async def _probe() -> dict | None:
     """执行一次 nvidia-smi; 工具缺失或解析失败返回 None。"""
     if shutil.which("nvidia-smi") is None:
         return None
     try:
         proc = await asyncio.create_subprocess_exec(
-            "nvidia-smi", *_QUERY,
+            "nvidia-smi",
+            *_QUERY,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
@@ -53,7 +53,7 @@ async def _probe() -> Optional[dict]:
         return None
 
 
-def decide(busy_now: bool, stat: Optional[dict], gpu: dict) -> bool:
+def decide(busy_now: bool, stat: dict | None, gpu: dict) -> bool:
     """纯判定: 根据当前忙/闲态 + 一次读数, 做出新忙/闲态。
 
     - 闲 → 忙: util 高 或 自由显存过低(二者任一)。
@@ -83,14 +83,14 @@ class LocalGpuMonitor:
     def __init__(self, threshold: GPUThreshold):
         self.threshold = threshold
         self._busy = False
-        self._stat: Optional[dict] = None
+        self._stat: dict | None = None
         self._ts = 0.0
         self._lock = asyncio.Lock()
 
     def _gpu_dict(self) -> dict:
         return self.threshold.as_dict() if self.threshold.enabled else {"enabled": False}
 
-    async def _refresh_locked(self) -> Optional[dict]:
+    async def _refresh_locked(self) -> dict | None:
         now = time.time()
         if self._stat is not None and (now - self._ts) < self.threshold.probe_interval_s:
             return self._stat
@@ -107,7 +107,7 @@ class LocalGpuMonitor:
             self._busy = decide(self._busy, stat, self._gpu_dict())
             return self._busy
 
-    async def snapshot(self) -> Optional[dict]:
+    async def snapshot(self) -> dict | None:
         """Last known GPU reading (may be stale-cached). None until first probe."""
         async with self._lock:
             return self._stat

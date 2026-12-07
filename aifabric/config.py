@@ -11,13 +11,14 @@ The only secrets are the gateway ``api_key`` (what clients must present) and the
 ``/v1/peers``). Both may come from environment variables (see
 ``resolve_api_key``); never commit them.
 """
+
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import uuid
 from pathlib import Path
-from typing import Dict, List, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -25,7 +26,6 @@ from .common import (
     DEFAULT_DISCOVERY,
     DEFAULT_GPU_THRESHOLD,
     DEFAULT_MAX_HOPS,
-    DEFAULT_SELF_PORT,
 )
 
 
@@ -62,12 +62,12 @@ class Models(BaseModel):
     model for a capability means "this peer cannot serve that class".
     """
 
-    default: str = ""   # general catch-all
+    default: str = ""  # general catch-all
     general: str = ""
-    simple: str = ""    # fast/cheap local or peer model
-    coding: str = ""    # steady code-work model
-    reasoning: str = "" # heavy chain-of-thought / math
-    agent: str = ""     # multi-step tool-use traffic
+    simple: str = ""  # fast/cheap local or peer model
+    coding: str = ""  # steady code-work model
+    reasoning: str = ""  # heavy chain-of-thought / math
+    agent: str = ""  # multi-step tool-use traffic
 
 
 class PeerConfig(BaseModel):
@@ -78,18 +78,18 @@ class PeerConfig(BaseModel):
     bind host/port live separately under ``gateway``.
     """
 
-    node_id: str = ""                     # stable UUID; "" for self => generated once
-    name: str = ""                        # human label (hostname)
-    address: str = "127.0.0.1"            # reachable host name / overlay IP
-    gateway_port: int = 4000              # that node's router :v1 surface
-    ollama_port: int = 11434              # that node's local Ollama
-    metrics_port: int = 9888              # that node's node-agent metrics
-    role: Optional[str] = None            # soft hint, not authoritative
-    cluster_key: str = ""                 # must match to announce/peer-live to us
+    node_id: str = ""  # stable UUID; "" for self => generated once
+    name: str = ""  # human label (hostname)
+    address: str = "127.0.0.1"  # reachable host name / overlay IP
+    gateway_port: int = 4000  # that node's router :v1 surface
+    ollama_port: int = 11434  # that node's local Ollama
+    metrics_port: int = 9888  # that node's node-agent metrics
+    role: str | None = None  # soft hint, not authoritative
+    cluster_key: str = ""  # must match to announce/peer-live to us
     assume_available_when_unknown: bool = True
     gpu: GPUThreshold = GPUThreshold()
     models: Models = Models()
-    kind: str = "ollama"                  # how this peer does inference
+    kind: str = "ollama"  # how this peer does inference
 
     @property
     def ollama_base(self) -> str:
@@ -107,11 +107,11 @@ class PeerConfig(BaseModel):
 class GatewayConfig(BaseModel):
     bind_host: str = "127.0.0.1"
     port: int = 4000
-    api_key: str = ""                     # "" => refuse non-loopback bind (security)
+    api_key: str = ""  # "" => refuse non-loopback bind (security)
     api_key_env: str = "AIFABRIC_API_KEY"  # env lookup fallback
-    cors_origins: List[str] = Field(default_factory=lambda: ["*"])
+    cors_origins: list[str] = Field(default_factory=lambda: ["*"])
     extra_system_prompt: str = ""
-    max_request_tokens: Optional[int] = None
+    max_request_tokens: int | None = None
 
     @field_validator("cors_origins", mode="before")
     @classmethod
@@ -126,12 +126,12 @@ class GatewayConfig(BaseModel):
 
 
 class DiscoveryConfig(BaseModel):
-    mode: str = DEFAULT_DISCOVERY["mode"]            # static|gossip|both
+    mode: str = DEFAULT_DISCOVERY["mode"]  # static|gossip|both
     announce_interval_s: float = DEFAULT_DISCOVERY["announce_interval_s"]
     peer_ttl_s: float = DEFAULT_DISCOVERY["peer_ttl_s"]
     max_peers: int = DEFAULT_DISCOVERY["max_peers"]
     probe_fallback: bool = DEFAULT_DISCOVERY["probe_fallback"]  # /metrics probe on unknown
-    broadcast_to: List[str] = Field(default_factory=list)  # extra announce targets
+    broadcast_to: list[str] = Field(default_factory=list)  # extra announce targets
 
 
 class CloudProvider(BaseModel):
@@ -140,32 +140,32 @@ class CloudProvider(BaseModel):
     name: str
     base_url: str = ""
     api_key_env: str = ""
-    api_key: str = ""                     # IGNORED: keys resolve from api_key_env only
+    api_key: str = ""  # IGNORED: keys resolve from api_key_env only
     model: str = ""
-    kind: str = "openai"                  # openai | anthropic
+    kind: str = "openai"  # openai | anthropic
     enabled: bool = True
 
 
 class CloudConfig(BaseModel):
-    enabled: bool = True                                 # master switch for cloud fallback
-    order: List[str] = Field(default_factory=list)      # provider names to prefer
-    delegate: bool = True                                # advertise our cloud to peers?
-    max_hops: int = DEFAULT_MAX_HOPS                     # bounded delegation depth
-    providers: Dict[str, CloudProvider] = Field(default_factory=dict)
+    enabled: bool = True  # master switch for cloud fallback
+    order: list[str] = Field(default_factory=list)  # provider names to prefer
+    delegate: bool = True  # advertise our cloud to peers?
+    max_hops: int = DEFAULT_MAX_HOPS  # bounded delegation depth
+    providers: dict[str, CloudProvider] = Field(default_factory=dict)
 
 
 class RoutingConfig(BaseModel):
     max_hops: int = DEFAULT_MAX_HOPS
-    max_attempts: int = 0      # cap on plan targets tried per request; 0 = unlimited
+    max_attempts: int = 0  # cap on plan targets tried per request; 0 = unlimited
     classify_with_model: bool = False
     prefer_hint: str = "auto"
     timeout_s: float = 30.0
-    rate_per_minute: int = 0   # per-client-IP request cap; 0 = disabled
+    rate_per_minute: int = 0  # per-client-IP request cap; 0 = disabled
 
 
 class ClassifyConfig(BaseModel):
     locale: str = "zh"
-    keyword_file: Optional[str] = None    # optional external keyword overrides
+    keyword_file: str | None = None  # optional external keyword overrides
 
 
 class Settings(BaseModel):
@@ -173,7 +173,7 @@ class Settings(BaseModel):
 
     gateway: GatewayConfig = GatewayConfig()
     self: PeerConfig = PeerConfig()
-    peers: List[PeerConfig] = Field(default_factory=list)
+    peers: list[PeerConfig] = Field(default_factory=list)
     discovery: DiscoveryConfig = DiscoveryConfig()
     cloud: CloudConfig = CloudConfig()
     routing: RoutingConfig = RoutingConfig()
@@ -221,14 +221,12 @@ def _ensure_node_id(settings: Settings) -> Settings:
             pass
     node_id = uuid.uuid4().hex
     settings.self.node_id = node_id
-    try:
+    with contextlib.suppress(Exception):
         state_path.write_text(json.dumps({"node_id": node_id}), encoding="utf-8")
-    except Exception:
-        pass
     return settings
 
 
-def load_settings(path: Optional[str] = None) -> Settings:
+def load_settings(path: str | None = None) -> Settings:
     """Load Settings from a YAML/JSON config, env vars, or defaults.
 
     Resolution order: explicit ``path`` → ``AIFABRIC_CONFIG`` env → an existing
@@ -241,6 +239,7 @@ def load_settings(path: Optional[str] = None) -> Settings:
     # when the file is absent; never overrides already-set process env.
     try:
         from dotenv import load_dotenv
+
         load_dotenv()
     except Exception:
         pass  # python-dotenv missing is non-fatal; secrets then come from os.environ
@@ -248,7 +247,7 @@ def load_settings(path: Optional[str] = None) -> Settings:
     path = path or os.getenv("AIFABRIC_CONFIG", "")
     if not path:
         path = _find_config()
-    data: Dict = {}
+    data: dict = {}
     if path and Path(path).exists():
         data = _read_config(path)
     settings = Settings(**data)
@@ -262,14 +261,14 @@ def _find_config() -> str:
     return ""
 
 
-def _read_config(path: str) -> Dict:
+def _read_config(path: str) -> dict:
     suffix = Path(path).suffix.lower()
     if suffix in (".yaml", ".yml"):
         try:
             import yaml  # lazy import keeps JSON-only setups free of the dep
         except ImportError as e:
             raise RuntimeError("reading YAML config requires pyyaml (pip install pyyaml)") from e
-        with open(path, "r", encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             return yaml.safe_load(f) or {}
-    with open(path, "r", encoding="utf-8") as f:
+    with open(path, encoding="utf-8") as f:
         return json.load(f) or {}

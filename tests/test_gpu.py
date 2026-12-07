@@ -1,14 +1,16 @@
-# -*- coding: utf-8 -*-
 """gpu 模块测试: nvidia-smi 解析、带滞后的忙闲判定、LocalGpuMonitor 行为。"""
+
 import pytest
 
-from aifabric.gpu import LocalGpuMonitor, decide
 from aifabric.config import GPUThreshold
+from aifabric.gpu import LocalGpuMonitor, decide
 
 # 与默认阈值一致(见 common.DEFAULT_GPU_THRESHOLD)
 GPU = {
-    "util_high": 85, "util_low": 60,
-    "free_vram_low_pct": 6, "free_vram_high_pct": 10,
+    "util_high": 85,
+    "util_low": 60,
+    "free_vram_low_pct": 6,
+    "free_vram_high_pct": 10,
     "probe_interval_s": 5,
 }
 
@@ -21,12 +23,14 @@ def stat(util, free_pct, total=12227.0):
 # --- _parse ---
 def test_parse_normal():
     from aifabric.gpu import _parse
+
     assert _parse("63, 10923, 12227")["free_pct"] == pytest.approx(10.6649, abs=0.01)
     assert _parse("63, 10923, 12227")["util"] == 63.0
 
 
 def test_parse_garbage_returns_empty():
     from aifabric.gpu import _parse
+
     assert _parse("") == {}
     assert _parse("N/A, N/A, N/A") == {}
     assert _parse("1,2") == {}  # 字段不足
@@ -64,7 +68,7 @@ def test_busy_returns_idle_when_both_relaxed():
 
 
 def test_busy_requires_free_above_high_to_clear():
-    assert decide(True, stat(50, 9), GPU) is True   # free < high bar -> 维持忙
+    assert decide(True, stat(50, 9), GPU) is True  # free < high bar -> 维持忙
     assert decide(True, stat(55, 11), GPU) is False  # 双条件满足 -> 回落
 
 
@@ -73,9 +77,11 @@ def test_busy_requires_free_above_high_to_clear():
 async def test_monitor_disabled_always_false(monkeypatch):
     th = GPUThreshold(enabled=False)
     mon = LocalGpuMonitor(th)
+
     # 即便底层会"忙", disabled 也直接短路为 False
     async def fake_probe():
         return stat(99, 1)
+
     monkeypatch.setattr("aifabric.gpu._probe", fake_probe)
     assert await mon.is_busy() is False
 
@@ -84,10 +90,12 @@ async def test_monitor_disabled_always_false(monkeypatch):
 async def test_monitor_respects_probe_interval_and_hysteresis(monkeypatch):
     mon = LocalGpuMonitor(GPUThreshold())
     bucket = {"v": 0}
+
     async def fake_probe():
         bucket["v"] += 1
         # 第一次: 高 util -> 忙; 之后保持
         return stat(95, 30) if bucket["v"] == 1 else stat(20, 3)
+
     monkeypatch.setattr("aifabric.gpu._probe", fake_probe)
     assert await mon.is_busy() is True
     # 间隔内不重探, 且忙->闲需双条件 -> 仍忙
@@ -98,8 +106,10 @@ async def test_monitor_respects_probe_interval_and_hysteresis(monkeypatch):
 @pytest.mark.asyncio
 async def test_monitor_reset(monkeypatch):
     mon = LocalGpuMonitor(GPUThreshold())
+
     async def fake_probe():
         return stat(95, 30)
+
     monkeypatch.setattr("aifabric.gpu._probe", fake_probe)
     assert await mon.is_busy() is True
     assert await mon.snapshot() is not None

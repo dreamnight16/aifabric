@@ -1,13 +1,17 @@
-# -*- coding: utf-8 -*-
 """backends 模块测试: 传输层用假 httpx,验证翻译、无拓扑泄露、trust_env=False、错误裁剪。"""
+
 import pytest
 
 import aifabric.backends as backends
-from aifabric.backends import (Target, build_targets_from_plan, cloud_chat,
-                              ollama_stream, ollama_typed)
+from aifabric.backends import (
+    Target,
+    build_targets_from_plan,
+    cloud_chat,
+    ollama_stream,
+    ollama_typed,
+)
 from aifabric.errors import BackendError
 from aifabric.schemas import ChatCompletionRequest, ChatMessage
-
 
 # ------------------------------------------------------------------ fake httpx
 # A recorder proves the security hardening: clients are built with trust_env=False.
@@ -28,8 +32,8 @@ class _Resp:
         return self.text.encode()
 
     async def aiter_lines(self):
-        for l in self._lines:
-            yield l
+        for line in self._lines:
+            yield line
 
 
 class _StreamCM:
@@ -82,13 +86,24 @@ def _fake_client(monkeypatch):
 
 
 def req(model="qwen3.5:9b", **kw):
-    return ChatCompletionRequest(model=model, messages=[ChatMessage(role="user", content="hi")], **kw)
+    return ChatCompletionRequest(
+        model=model, messages=[ChatMessage(role="user", content="hi")], **kw
+    )
 
 
 # ------------------------------------------------ build_targets_from_plan
 def test_build_targets_from_plan_self_describing():
-    plan = [{"node_id": "AAA", "node_key": "self", "node_name": "node-a", "model": "qwen3.5:9b",
-             "kind": "ollama", "base": "http://127.0.0.1:11434", "api_key": ""}]
+    plan = [
+        {
+            "node_id": "AAA",
+            "node_key": "self",
+            "node_name": "node-a",
+            "model": "qwen3.5:9b",
+            "kind": "ollama",
+            "base": "http://127.0.0.1:11434",
+            "api_key": "",
+        }
+    ]
     ts = build_targets_from_plan(plan)
     assert len(ts) == 1
     assert ts[0].node_id == "AAA"
@@ -98,9 +113,17 @@ def test_build_targets_from_plan_self_describing():
 
 
 def test_build_targets_from_plan_cloud_item():
-    plan = [{"node_id": "", "node_key": "cloud:anthropic", "node_name": "anthropic",
-             "model": "claude-sonnet-5", "kind": "anthropic", "base": "https://api.anthropic.com/v1",
-             "api_key": "k"}]
+    plan = [
+        {
+            "node_id": "",
+            "node_key": "cloud:anthropic",
+            "node_name": "anthropic",
+            "model": "claude-sonnet-5",
+            "kind": "anthropic",
+            "base": "https://api.anthropic.com/v1",
+            "api_key": "k",
+        }
+    ]
     ts = build_targets_from_plan(plan)
     assert ts[0].kind == "anthropic"
     assert ts[0].api_key == "k"
@@ -108,11 +131,16 @@ def test_build_targets_from_plan_cloud_item():
 
 # ---------------------------------------------------------------- ollama_typed
 async def test_ollama_typed_translates_thinking_to_reasoning_content():
-    _AsyncClient.post_resp = _Resp(json={
-        "message": {"role": "assistant", "content": "answer", "thinking": "private cot"},
-        "prompt_eval_count": 10, "eval_count": 5,
-    })
-    t = Target(node_id="AAA", node_key="self", model="qwen3.5:9b", kind="ollama", base="http://x:11434")
+    _AsyncClient.post_resp = _Resp(
+        json={
+            "message": {"role": "assistant", "content": "answer", "thinking": "private cot"},
+            "prompt_eval_count": 10,
+            "eval_count": 5,
+        }
+    )
+    t = Target(
+        node_id="AAA", node_key="self", model="qwen3.5:9b", kind="ollama", base="http://x:11434"
+    )
     out = await ollama_typed(t, req(), [ChatMessage(role="user", content="hi")])
     msg = out["choices"][0]["message"]
     assert msg["content"] == "answer"
@@ -121,7 +149,14 @@ async def test_ollama_typed_translates_thinking_to_reasoning_content():
 
 
 async def test_ollama_typed_no_topology_leak():
-    t = Target(node_id="AAA", node_key="self", node_name="node-a", model="qwen3.5:9b", kind="ollama", base="http://x")
+    t = Target(
+        node_id="AAA",
+        node_key="self",
+        node_name="node-a",
+        model="qwen3.5:9b",
+        kind="ollama",
+        base="http://x",
+    )
     out = await ollama_typed(t, req(), [ChatMessage(role="user", content="hi")])
     for key in ("node", "backend", "system_fingerprint"):
         assert key not in out, f"topology leak: {key}"
@@ -148,10 +183,18 @@ async def test_ollama_typed_http_error_trimmed():
 # ---------------------------------------------------------------- ollama_stream
 async def test_ollama_stream_yields_chunks_and_final():
     import json as _j
+
     lines = [
         _j.dumps({"message": {"role": "assistant", "content": "Hello"}, "done": False}),
         _j.dumps({"message": {"role": "assistant", "content": " world"}, "done": False}),
-        _j.dumps({"message": {"role": "assistant", "content": ""}, "done": True, "eval_count": 3, "prompt_eval_count": 2}),
+        _j.dumps(
+            {
+                "message": {"role": "assistant", "content": ""},
+                "done": True,
+                "eval_count": 3,
+                "prompt_eval_count": 2,
+            }
+        ),
         "",
     ]
     _AsyncClient.stream_resp = _Resp(status=200, lines=lines)
@@ -173,6 +216,26 @@ async def test_ollama_stream_non200_raises():
             pass
 
 
+async def test_ollama_stream_eof_without_done_raises():
+    """An Ollama socket that closes before done:true is a truncated stream."""
+    import json as _j
+
+    _AsyncClient.stream_resp = _Resp(
+        status=200,
+        lines=[
+            _j.dumps({"message": {"role": "assistant", "content": "partial"}, "done": False}),
+        ],
+    )
+    t = Target(node_id="AAA", node_key="self", model="qwen3.5:9b", kind="ollama", base="http://x")
+    chunks = []
+    with pytest.raises(BackendError) as e:
+        async for chunk in ollama_stream(t, req(), [ChatMessage(role="user", content="hi")]):
+            chunks.append(chunk)
+    assert "done:true" in e.value.message
+    assert len(chunks) == 1
+    assert chunks[-1]["choices"][0]["finish_reason"] is None
+
+
 # ---------------------------------------------------------------- cloud_stream
 def _sse(*events):
     lines = []
@@ -183,14 +246,25 @@ def _sse(*events):
 
 
 async def test_cloud_stream_openai_forwards_chunks():
-    _AsyncClient.stream_resp = _Resp(status=200, lines=_sse(
-        '{"id":"c1","choices":[{"index":0,"delta":{"role":"assistant","content":"Hel"},"finish_reason":null}]}',
-        '{"id":"c1","choices":[{"index":0,"delta":{"content":"lo"},"finish_reason":"stop"}]}',
-        "[DONE]",
-    ))
-    t = Target(node_key="cloud:deepseek", node_name="deepseek", model="deepseek-chat", kind="openai",
-               base="https://api.deepseek.com/v1", api_key="k")
-    chunks = [c async for c in backends.cloud_stream(t, req(), [ChatMessage(role="user", content="hi")])]
+    _AsyncClient.stream_resp = _Resp(
+        status=200,
+        lines=_sse(
+            '{"id":"c1","choices":[{"index":0,"delta":{"role":"assistant","content":"Hel"},"finish_reason":null}]}',
+            '{"id":"c1","choices":[{"index":0,"delta":{"content":"lo"},"finish_reason":"stop"}]}',
+            "[DONE]",
+        ),
+    )
+    t = Target(
+        node_key="cloud:deepseek",
+        node_name="deepseek",
+        model="deepseek-chat",
+        kind="openai",
+        base="https://api.deepseek.com/v1",
+        api_key="k",
+    )
+    chunks = [
+        c async for c in backends.cloud_stream(t, req(), [ChatMessage(role="user", content="hi")])
+    ]
     assert "".join(c["choices"][0]["delta"].get("content", "") for c in chunks) == "Hello"
     assert chunks[0]["object"] == "chat.completion.chunk"
     assert chunks[0]["model"] == "deepseek-chat"
@@ -202,37 +276,97 @@ async def test_cloud_stream_openai_forwards_chunks():
 
 async def test_cloud_stream_openai_non200_raises_before_first_chunk():
     _AsyncClient.stream_resp = _Resp(status=429, text="rate limited")
-    t = Target(node_key="cloud:deepseek", node_name="deepseek", model="deepseek-chat", kind="openai",
-               base="https://api.deepseek.com/v1", api_key="k")
+    t = Target(
+        node_key="cloud:deepseek",
+        node_name="deepseek",
+        model="deepseek-chat",
+        kind="openai",
+        base="https://api.deepseek.com/v1",
+        api_key="k",
+    )
     with pytest.raises(BackendError) as e:
         async for _ in backends.cloud_stream(t, req(), [ChatMessage(role="user", content="hi")]):
             pass
     assert "429" in e.value.message
 
 
+async def test_cloud_stream_openai_eof_without_terminator_raises():
+    """No [DONE] and no finish_reason means the upstream stream was cut off."""
+    _AsyncClient.stream_resp = _Resp(
+        status=200,
+        lines=_sse(
+            '{"choices":[{"index":0,"delta":{"content":"x"},"finish_reason":null}]}',
+        ),
+    )
+    t = Target(
+        node_key="cloud:deepseek",
+        node_name="deepseek",
+        model="deepseek-chat",
+        kind="openai",
+        base="https://api.deepseek.com/v1",
+        api_key="k",
+    )
+    chunks = []
+    with pytest.raises(BackendError) as e:
+        async for chunk in backends.cloud_stream(
+            t, req(), [ChatMessage(role="user", content="hi")]
+        ):
+            chunks.append(chunk)
+    assert "[DONE]" in e.value.message
+    assert len(chunks) == 1
+    assert chunks[-1]["choices"][0]["finish_reason"] is None
+
+
 async def test_cloud_stream_openai_adds_finish_when_upstream_omits_it():
-    _AsyncClient.stream_resp = _Resp(status=200, lines=_sse(
-        '{"choices":[{"index":0,"delta":{"content":"x"},"finish_reason":null}]}',
-        "[DONE]",
-    ))
-    t = Target(node_key="cloud:deepseek", node_name="deepseek", model="deepseek-chat", kind="openai",
-               base="https://api.deepseek.com/v1", api_key="k")
-    chunks = [c async for c in backends.cloud_stream(t, req(), [ChatMessage(role="user", content="hi")])]
+    _AsyncClient.stream_resp = _Resp(
+        status=200,
+        lines=_sse(
+            '{"choices":[{"index":0,"delta":{"content":"x"},"finish_reason":null}]}',
+            "[DONE]",
+        ),
+    )
+    t = Target(
+        node_key="cloud:deepseek",
+        node_name="deepseek",
+        model="deepseek-chat",
+        kind="openai",
+        base="https://api.deepseek.com/v1",
+        api_key="k",
+    )
+    chunks = [
+        c async for c in backends.cloud_stream(t, req(), [ChatMessage(role="user", content="hi")])
+    ]
     assert chunks[-1]["choices"][0]["finish_reason"] == "stop"
     assert chunks[-1]["choices"][0]["delta"] == {}
 
 
 async def test_cloud_stream_anthropic_maps_text_and_usage():
-    _AsyncClient.stream_resp = _Resp(status=200, lines=_sse(
-        '{"type":"message_start","message":{"usage":{"input_tokens":4}}}',
-        '{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"claude says"}}',
-        '{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":3}}',
-        '{"type":"message_stop"}',
-    ))
-    t = Target(node_key="cloud:anthropic", node_name="anthropic", model="claude-sonnet-5", kind="anthropic",
-               base="https://api.anthropic.com/v1", api_key="k")
-    chunks = [c async for c in backends.cloud_stream(
-        t, req(), [ChatMessage(role="system", content="sys"), ChatMessage(role="user", content="hi")])]
+    _AsyncClient.stream_resp = _Resp(
+        status=200,
+        lines=_sse(
+            '{"type":"message_start","message":{"usage":{"input_tokens":4}}}',
+            '{"type":"content_block_delta","index":0,"delta":{"type":"text_delta",'
+            '"text":"claude says"}}',
+            '{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":3}}',
+            '{"type":"message_stop"}',
+        ),
+    )
+    t = Target(
+        node_key="cloud:anthropic",
+        node_name="anthropic",
+        model="claude-sonnet-5",
+        kind="anthropic",
+        base="https://api.anthropic.com/v1",
+        api_key="k",
+    )
+    chunks = [
+        c
+        async for c in backends.cloud_stream(
+            t,
+            req(),
+            [ChatMessage(role="system", content="sys"), ChatMessage(role="user", content="hi")],
+        )
+    ]
     assert chunks[0]["choices"][0]["delta"]["role"] == "assistant"
     assert chunks[1]["choices"][0]["delta"]["content"] == "claude says"
     assert chunks[-1]["choices"][0]["finish_reason"] == "stop"
@@ -243,9 +377,43 @@ async def test_cloud_stream_anthropic_maps_text_and_usage():
     assert sent["headers"]["x-api-key"] == "k"
 
 
+async def test_cloud_stream_anthropic_eof_without_message_stop_raises():
+    """A missing message_stop is a truncated Anthropic stream, even after text."""
+    _AsyncClient.stream_resp = _Resp(
+        status=200,
+        lines=_sse(
+            '{"type":"message_start","message":{"usage":{"input_tokens":4}}}',
+            '{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"partial"}}',
+        ),
+    )
+    t = Target(
+        node_key="cloud:anthropic",
+        node_name="anthropic",
+        model="claude-sonnet-5",
+        kind="anthropic",
+        base="https://api.anthropic.com/v1",
+        api_key="k",
+    )
+    chunks = []
+    with pytest.raises(BackendError) as e:
+        async for chunk in backends.cloud_stream(
+            t, req(), [ChatMessage(role="user", content="hi")]
+        ):
+            chunks.append(chunk)
+    assert "message_stop" in e.value.message
+    assert len(chunks) == 2
+    assert chunks[-1]["choices"][0]["finish_reason"] is None
+
+
 async def test_cloud_stream_missing_key_raises():
-    t = Target(node_key="cloud:deepseek", node_name="deepseek", model="m", kind="openai",
-               base="https://api.deepseek.com/v1", api_key="")
+    t = Target(
+        node_key="cloud:deepseek",
+        node_name="deepseek",
+        model="m",
+        kind="openai",
+        base="https://api.deepseek.com/v1",
+        api_key="",
+    )
     with pytest.raises(BackendError):
         async for _ in backends.cloud_stream(t, req(), [ChatMessage(role="user", content="hi")]):
             pass
@@ -253,16 +421,34 @@ async def test_cloud_stream_missing_key_raises():
 
 # ---------------------------------------------------------------- cloud_chat
 async def test_cloud_chat_missing_key_raises():
-    t = Target(node_key="cloud:anthropic", node_name="anthropic", model="m", kind="anthropic", base="http://x", api_key="")
+    t = Target(
+        node_key="cloud:anthropic",
+        node_name="anthropic",
+        model="m",
+        kind="anthropic",
+        base="http://x",
+        api_key="",
+    )
     with pytest.raises(BackendError):
         await cloud_chat(t, req(), [ChatMessage(role="user", content="hi")])
 
 
 async def test_cloud_openai_sends_auth_header_and_trust_env():
-    _AsyncClient.post_resp = _Resp(json={"id": "x", "choices": [{"message": {"role": "assistant", "content": "ok"}}],
-                                         "usage": {"prompt_tokens": 1, "completion_tokens": 2}})
-    t = Target(node_key="cloud:deepseek", node_name="deepseek", model="deepseek-chat", kind="openai",
-               base="https://api.deepseek.com/v1", api_key="k")
+    _AsyncClient.post_resp = _Resp(
+        json={
+            "id": "x",
+            "choices": [{"message": {"role": "assistant", "content": "ok"}}],
+            "usage": {"prompt_tokens": 1, "completion_tokens": 2},
+        }
+    )
+    t = Target(
+        node_key="cloud:deepseek",
+        node_name="deepseek",
+        model="deepseek-chat",
+        kind="openai",
+        base="https://api.deepseek.com/v1",
+        api_key="k",
+    )
     out = await cloud_chat(t, req(), [ChatMessage(role="user", content="hi")])
     sent = _records["post_kwargs"][0]
     assert sent["headers"]["Authorization"] == "Bearer k"
@@ -271,13 +457,25 @@ async def test_cloud_openai_sends_auth_header_and_trust_env():
 
 
 async def test_anthropic_chat_maps_system_and_usage():
-    _AsyncClient.post_resp = _Resp(json={
-        "content": [{"type": "text", "text": "claude says"}],
-        "usage": {"input_tokens": 4, "output_tokens": 3},
-    })
-    t = Target(node_key="cloud:anthropic", node_name="anthropic", model="claude-sonnet-5", kind="anthropic",
-               base="https://api.anthropic.com/v1", api_key="k")
-    out = await cloud_chat(t, req(), [ChatMessage(role="system", content="sys"), ChatMessage(role="user", content="hi")])
+    _AsyncClient.post_resp = _Resp(
+        json={
+            "content": [{"type": "text", "text": "claude says"}],
+            "usage": {"input_tokens": 4, "output_tokens": 3},
+        }
+    )
+    t = Target(
+        node_key="cloud:anthropic",
+        node_name="anthropic",
+        model="claude-sonnet-5",
+        kind="anthropic",
+        base="https://api.anthropic.com/v1",
+        api_key="k",
+    )
+    out = await cloud_chat(
+        t,
+        req(),
+        [ChatMessage(role="system", content="sys"), ChatMessage(role="user", content="hi")],
+    )
     assert out["choices"][0]["message"]["content"] == "claude says"
     assert out["usage"]["total_tokens"] == 7
     # anthropic client must never trust a system proxy either

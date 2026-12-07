@@ -9,16 +9,15 @@ handler feeds it new peers; a background task prunes stale ones.
 Lookups are by ``node_id`` (stable). A short ``label`` ("self", a peer name, or
 a node_id) is resolved to a node_id for graceful error messages.
 """
+
 from __future__ import annotations
 
 import ipaddress
 import time
 import uuid
-from dataclasses import dataclass, field
-from typing import Dict, List, Optional
+from dataclasses import dataclass
 
 from .config import PeerConfig, Settings
-from .common import LOCAL_HOSTS
 
 
 @dataclass
@@ -31,8 +30,8 @@ class PeerState:
     failures: int = 0
     probed: bool = False
     # last known GPU snapshot (from /metrics probe)
-    gpu_util: Optional[float] = None
-    vram_used_pct: Optional[float] = None
+    gpu_util: float | None = None
+    vram_used_pct: float | None = None
 
     def stale(self, ttl: float, now: float) -> bool:
         return self.last_seen > 0 and (now - self.last_seen) > ttl
@@ -82,8 +81,9 @@ def _valid_peer_address(address: str) -> bool:
         if ":" in address:
             return False
         return all(ch.isalnum() or ch in ".-" for ch in address)
-    return not (ip.is_loopback or ip.is_link_local or ip.is_unspecified
-                or ip.is_multicast or ip.is_reserved)
+    return not (
+        ip.is_loopback or ip.is_link_local or ip.is_unspecified or ip.is_multicast or ip.is_reserved
+    )
 
 
 class PeerRegistry:
@@ -93,8 +93,8 @@ class PeerRegistry:
     def __init__(self, settings: Settings):
         self.self_id = settings.self.node_id or uuid.uuid4().hex
         self.settings = settings
-        self._peers: Dict[str, PeerState] = {}
-        self._label_index: Dict[str, str] = {}  # label (self/name/node_id) -> node_id
+        self._peers: dict[str, PeerState] = {}
+        self._label_index: dict[str, str] = {}  # label (self/name/node_id) -> node_id
         self._bootstrap(settings)
 
     # ------------------------------------------------------------- bootstrap
@@ -132,20 +132,20 @@ class PeerRegistry:
         return is_new
 
     # ------------------------------------------------------------- resolution
-    def resolve(self, label: str) -> Optional[str]:
+    def resolve(self, label: str) -> str | None:
         """Resolve "self", a node_id, or a peer name to a node_id."""
         if label in self._label_index:
             return self._label_index[label]
         return label if label in self._peers else None
 
-    def get(self, node_id: str) -> Optional[PeerState]:
+    def get(self, node_id: str) -> PeerState | None:
         return self._peers.get(node_id)
 
     def self_state(self) -> PeerState:
         return self._peers[self.self_id]
 
     # ------------------------------------------------------------- discovery
-    def merge_announce(self, payload: dict, now: float) -> Optional[str]:
+    def merge_announce(self, payload: dict, now: float) -> str | None:
         """Merge an announced peer. Returns the resulting node_id or None if the
         payload is malformed. Announced peers always look alive (just heard from)."""
         address = payload.get("address")
@@ -169,10 +169,11 @@ class PeerRegistry:
         self._add_known(received, now=now)
         return node_id
 
-    def prune_expired(self, ttl: float, now: float) -> List[str]:
+    def prune_expired(self, ttl: float, now: float) -> list[str]:
         """Drop peers (never self) older than ttl. Returns removed node_ids."""
-        removed = [nid for nid, s in self._peers.items()
-                   if nid != self.self_id and s.stale(ttl, now)]
+        removed = [
+            nid for nid, s in self._peers.items() if nid != self.self_id and s.stale(ttl, now)
+        ]
         for nid in removed:
             del self._peers[nid]
         return removed
@@ -192,7 +193,7 @@ class PeerRegistry:
             if state:
                 state.recover()
 
-    def update_gpu(self, label: str, gpu_util: Optional[float], vram_used_pct: Optional[float]):
+    def update_gpu(self, label: str, gpu_util: float | None, vram_used_pct: float | None):
         node_id = self.resolve(label) or self.self_id
         state = self._peers.get(node_id)
         if state:
@@ -201,7 +202,7 @@ class PeerRegistry:
             state.probed = True
 
     # ------------------------------------------------------------- selection
-    def candidates(self, capability: str, include_self: bool = True) -> List[PeerState]:
+    def candidates(self, capability: str, include_self: bool = True) -> list[PeerState]:
         """Peers (optionally including self) that can serve `capability`, ordered
         by health then by least-busy GPU. Callers decide whether self is first."""
         now = time.time()
@@ -216,16 +217,18 @@ class PeerRegistry:
                 continue
             pickable.append(s)
         # available first, then least-loaded VRAM, then lowest util, then name
-        pickable.sort(key=lambda s: (
-            0 if not s.down else 1,
-            s.vram_used_pct if s.vram_used_pct is not None else 10**9,
-            s.gpu_util if s.gpu_util is not None else 10**9,
-            s.config.name,
-        ))
+        pickable.sort(
+            key=lambda s: (
+                0 if not s.down else 1,
+                s.vram_used_pct if s.vram_used_pct is not None else 10**9,
+                s.gpu_util if s.gpu_util is not None else 10**9,
+                s.config.name,
+            )
+        )
         return pickable
 
     # ------------------------------------------------------------- snapshot
-    def snapshot(self, now: float | None = None) -> List[dict]:
+    def snapshot(self, now: float | None = None) -> list[dict]:
         """Safe peer list for the /v1/peers endpoint — never includes cluster_key
         or API keys, and never exposes the origin's own private details."""
         now = now or time.time()
@@ -234,18 +237,20 @@ class PeerRegistry:
             c = s.config
             if nid == self.self_id:
                 continue
-            out.append({
-                "node_id": nid,
-                "name": c.name,
-                "address": c.address,
-                "gateway_port": c.gateway_port,
-                "ollama_port": c.ollama_port,
-                "metrics_port": c.metrics_port,
-                "role": c.role,
-                "kind": c.kind,
-                "available": s.is_available(self.settings.discovery.peer_ttl_s, now),
-                "gpu_util": s.gpu_util,
-                "vram_used_pct": s.vram_used_pct,
-                "models": c.models.model_dump(exclude_none=True),
-            })
+            out.append(
+                {
+                    "node_id": nid,
+                    "name": c.name,
+                    "address": c.address,
+                    "gateway_port": c.gateway_port,
+                    "ollama_port": c.ollama_port,
+                    "metrics_port": c.metrics_port,
+                    "role": c.role,
+                    "kind": c.kind,
+                    "available": s.is_available(self.settings.discovery.peer_ttl_s, now),
+                    "gpu_util": s.gpu_util,
+                    "vram_used_pct": s.vram_used_pct,
+                    "models": c.models.model_dump(exclude_none=True),
+                }
+            )
         return out

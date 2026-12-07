@@ -1,5 +1,5 @@
-# -*- coding: utf-8 -*-
 """peers 模块测试: 引导、解析、announce 合并、TTL 过期、健康回退、能力排序、快照。"""
+
 import time
 
 from aifabric.config import Models, PeerConfig, Settings
@@ -7,10 +7,18 @@ from aifabric.peers import PeerRegistry
 
 
 def make_settings():
-    selfcfg = PeerConfig(name="node-a", node_id="AAA", address="127.0.0.1",
-                         models=Models(default="qwen3.5:9b", reasoning="deepseek-r1:14b"))
-    peer = PeerConfig(name="node-b", node_id="BBB", address="100.1.2.3",
-                      models=Models(simple="qwen3.5:4b", default="qwen3.5:9b"))
+    selfcfg = PeerConfig(
+        name="node-a",
+        node_id="AAA",
+        address="127.0.0.1",
+        models=Models(default="qwen3.5:9b", reasoning="deepseek-r1:14b"),
+    )
+    peer = PeerConfig(
+        name="node-b",
+        node_id="BBB",
+        address="100.1.2.3",
+        models=Models(simple="qwen3.5:4b", default="qwen3.5:9b"),
+    )
     return Settings(self=selfcfg, peers=[peer])
 
 
@@ -31,8 +39,10 @@ def test_resolve_by_id_name_and_self():
 
 def test_merge_announce_adds_new_peer():
     r = PeerRegistry(make_settings())
-    nid = r.merge_announce({"node_id": "CCC", "name": "newnode",
-                            "address": "100.1.2.3", "models": {"simple": "x:1b"}}, time.time())
+    nid = r.merge_announce(
+        {"node_id": "CCC", "name": "newnode", "address": "100.1.2.3", "models": {"simple": "x:1b"}},
+        time.time(),
+    )
     assert nid == "CCC"
     assert "CCC" in r._peers
     assert r.get("CCC").config.models.simple == "x:1b"
@@ -95,9 +105,20 @@ def test_snapshot_excludes_self_and_secrets():
     r = PeerRegistry(make_settings())
     snap = r.snapshot()
     for peer in snap:
-        assert peer["node_id"] != "AAA"          # no self
-        assert "cluster_key" not in peer         # no secret
+        assert peer["node_id"] != "AAA"  # no self
+        assert "cluster_key" not in peer  # no secret
         assert "api_key" not in peer
-        assert set(peer) <= {"node_id", "name", "address", "gateway_port",
-                             "ollama_port", "metrics_port", "role", "kind",
-                             "available", "gpu_util", "vram_used_pct", "models"}
+        assert set(peer) <= {
+            "node_id",
+            "name",
+            "address",
+            "gateway_port",
+            "ollama_port",
+            "metrics_port",
+            "role",
+            "kind",
+            "available",
+            "gpu_util",
+            "vram_used_pct",
+            "models",
+        }

@@ -11,35 +11,45 @@ up and read its GPU — useful when a peer is only known by address
 Gate both behind the ``cluster_key`` when one is configured, so a stranger can't
 enumerate your hardware or shovel unwanted probes at you.
 """
+
 from __future__ import annotations
 
 import hmac
 import subprocess
 from contextlib import asynccontextmanager
-from typing import Optional
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from .config import Settings
 from .common import LOCAL_HOSTS
+from .config import Settings
 from .errors import AuthenticationRequired
 
 
-def gpu_info() -> Optional[dict]:
+def gpu_info() -> dict | None:
     try:
         out = subprocess.run(
-            ["nvidia-smi", "--query-gpu=name,utilization.gpu,memory.used,memory.total",
-             "--format=csv,noheader,nounits"],
-            capture_output=True, text=True, timeout=4,
+            [
+                "nvidia-smi",
+                "--query-gpu=name,utilization.gpu,memory.used,memory.total",
+                "--format=csv,noheader,nounits",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=4,
         )
         if out.returncode != 0:
             return None
-        lines = [l for l in out.stdout.strip().splitlines() if l.strip()]
+        lines = [line for line in out.stdout.strip().splitlines() if line.strip()]
         if not lines:
             return None
         name, util, used, total = (x.strip() for x in lines[0].split(","))
-        return {"name": name, "util": float(util), "vram_used": float(used), "vram_total": float(total)}
+        return {
+            "name": name,
+            "util": float(util),
+            "vram_used": float(used),
+            "vram_total": float(total),
+        }
     except Exception:
         return None
 
@@ -90,12 +100,22 @@ def create_agent_app(settings: Settings) -> FastAPI:
     # leaks the gating detail in a stack trace.
     @app.exception_handler(AuthenticationRequired)
     async def auth_handler(request: Request, exc: AuthenticationRequired):
-        return JSONResponse(status_code=exc.status_code, content={
-            "error": {"message": exc.message, "type": exc.code, "code": exc.code}})
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={"error": {"message": exc.message, "type": exc.code, "code": exc.code}},
+        )
 
     @app.exception_handler(Exception)
     async def generic_handler(request: Request, exc: Exception):
-        return JSONResponse(status_code=500, content={
-            "error": {"message": "internal server error", "type": "gateway_error", "code": "gateway_error"}})
+        return JSONResponse(
+            status_code=500,
+            content={
+                "error": {
+                    "message": "internal server error",
+                    "type": "gateway_error",
+                    "code": "gateway_error",
+                }
+            },
+        )
 
     return app

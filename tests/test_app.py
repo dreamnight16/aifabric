@@ -1,20 +1,31 @@
-# -*- coding: utf-8 -*-
 """app 模块(create_app)测试: 端点、鉴权、绑定安全、chat 接线。"""
+
 import pytest
 from fastapi.testclient import TestClient
 
-from aifabric.config import Models, PeerConfig, Settings, GatewayConfig
 from aifabric.app import _RateLimiter, _sse_stream, create_app
+from aifabric.config import GatewayConfig, Models, PeerConfig, Settings
 
 
 def make_settings(bind="127.0.0.1", api_key=""):
-    selfcfg = PeerConfig(name="node-a", node_id="AAA", address="127.0.0.1",
-                         cluster_key="cluster-secret",
-                         models=Models(default="qwen3.5:9b", reasoning="deepseek-r1:14b"))
-    peer = PeerConfig(name="node-b", node_id="BBB", address="100.1.2.3",
-                      models=Models(simple="qwen3.5:4b", default="qwen3.5:9b"))
-    return Settings(gateway=GatewayConfig(bind_host=bind, api_key=api_key, port=4000),
-                    self=selfcfg, peers=[peer])
+    selfcfg = PeerConfig(
+        name="node-a",
+        node_id="AAA",
+        address="127.0.0.1",
+        cluster_key="cluster-secret",
+        models=Models(default="qwen3.5:9b", reasoning="deepseek-r1:14b"),
+    )
+    peer = PeerConfig(
+        name="node-b",
+        node_id="BBB",
+        address="100.1.2.3",
+        models=Models(simple="qwen3.5:4b", default="qwen3.5:9b"),
+    )
+    return Settings(
+        gateway=GatewayConfig(bind_host=bind, api_key=api_key, port=4000),
+        self=selfcfg,
+        peers=[peer],
+    )
 
 
 def test_health():
@@ -48,10 +59,25 @@ def test_no_cluster_key_configured_refuses_peers():
 def test_announce_merges_and_gates():
     c = TestClient(create_app(make_settings()))
     # wrong cluster key -> 401
-    assert c.post("/v1/announce", headers={"x-cluster-key": "bad"}, json={"name": "x", "address": "1.2.3.4"}).status_code == 401
+    assert (
+        c.post(
+            "/v1/announce",
+            headers={"x-cluster-key": "bad"},
+            json={"name": "x", "address": "1.2.3.4"},
+        ).status_code
+        == 401
+    )
     # correct -> 200 and peer appears
-    good = {"node_id": "CCC", "name": "newnode", "address": "100.9.9.9", "models": {"simple": "m:1b"}}
-    assert c.post("/v1/announce", headers={"x-cluster-key": "cluster-secret"}, json=good).status_code == 200
+    good = {
+        "node_id": "CCC",
+        "name": "newnode",
+        "address": "100.9.9.9",
+        "models": {"simple": "m:1b"},
+    }
+    assert (
+        c.post("/v1/announce", headers={"x-cluster-key": "cluster-secret"}, json=good).status_code
+        == 200
+    )
     peers = c.get("/v1/peers", headers={"x-cluster-key": "cluster-secret"}).json()["peers"]
     assert any(p["node_id"] == "CCC" for p in peers)
 
@@ -63,32 +89,50 @@ def test_chat_requires_messages():
 
 def test_chat_routes_via_plan(monkeypatch):
     c = TestClient(create_app(make_settings()))
-    canned = {"id": "chatcmpl-1", "object": "chat.completion",
-              "model": "qwen3.5:9b", "choices": [{"index": 0, "message": {"role": "assistant", "content": "hi"}, "finish_reason": "stop"}]}
+    canned = {
+        "id": "chatcmpl-1",
+        "object": "chat.completion",
+        "model": "qwen3.5:9b",
+        "choices": [
+            {"index": 0, "message": {"role": "assistant", "content": "hi"}, "finish_reason": "stop"}
+        ],
+    }
+
     async def fake_run_chat(targets, req, messages, registry):
         return canned, targets[0]
+
     monkeypatch.setattr("aifabric.app.run_chat", fake_run_chat)
-    r = c.post("/v1/chat/completions", json={"messages": [{"role": "user", "content": "写个 quicksort"}]})
+    r = c.post(
+        "/v1/chat/completions", json={"messages": [{"role": "user", "content": "写个 quicksort"}]}
+    )
     assert r.status_code == 200
     assert r.json()["choices"][0]["message"]["content"] == "hi"
 
 
 def test_chat_stream_error_surface(monkeypatch):
     c = TestClient(create_app(make_settings()))
+
     async def fake_run_stream(targets, req, messages, registry):
-        raise __import__("aifabric.errors", fromlist=["NoBackendAvailable"]).NoBackendAvailable("no backends")
+        raise __import__("aifabric.errors", fromlist=["NoBackendAvailable"]).NoBackendAvailable(
+            "no backends"
+        )
         yield None  # pragma: no cover
+
     monkeypatch.setattr("aifabric.app.run_stream", fake_run_stream)
-    r = c.post("/v1/chat/completions", json={"messages": [{"role": "user", "content": "hi"}], "stream": True})
+    r = c.post(
+        "/v1/chat/completions",
+        json={"messages": [{"role": "user", "content": "hi"}], "stream": True},
+    )
     assert r.status_code == 200
-    assert "[DONE]" in r.text
+    assert '"error"' in r.text
+    assert "no_backend_available" in r.text
+    assert "[DONE]" not in r.text
 
 
 def test_nonloopback_bind_requires_api_key():
     s = make_settings(bind="0.0.0.0", api_key="")
-    with pytest.raises(RuntimeError):
-        with TestClient(create_app(s)):
-            pass
+    with pytest.raises(RuntimeError), TestClient(create_app(s)):
+        pass
 
 
 def test_nonloopback_bind_ok_with_api_key():
@@ -100,6 +144,7 @@ def test_nonloopback_bind_ok_with_api_key():
 
 
 # ---- security behaviors added in the open-source hardening pass ----
+
 
 def test_health_leaks_no_topology():
     """/health is liveness only — it must never expose the node_id unauthenticated."""
@@ -147,7 +192,7 @@ def test_models_peer_labels_deidentified():
     owned = {m["id"]: m["owned_by"] for m in c.get("/v1/models").json()["data"]}
     assert owned.get("deepseek-r1:14b") == "self"
     assert owned.get("qwen3.5:4b") == "peer"
-    assert owned.get("qwen3.5:9b") == "self"   # self is inserted before peers
+    assert owned.get("qwen3.5:9b") == "self"  # self is inserted before peers
     assert "node-a" not in "".join(owned.values())
     assert "node-b" not in "".join(owned.values())
 
@@ -156,8 +201,7 @@ def test_body_limit_rejects_oversized():
     """An oversized Content-Length is rejected up front with 413, before JSON parsing."""
     c = TestClient(create_app(make_settings()))
     big = b"x" * (9 * 1024 * 1024)  # > 8 MiB cap
-    r = c.post("/v1/chat/completions", content=big,
-               headers={"content-type": "application/json"})
+    r = c.post("/v1/chat/completions", content=big, headers={"content-type": "application/json"})
     assert r.status_code == 413
 
 
@@ -169,8 +213,9 @@ def test_body_limit_rejects_chunked_without_content_length():
         for _ in range(9):
             yield b"x" * (1024 * 1024)
 
-    r = c.post("/v1/chat/completions", content=chunks(),
-               headers={"content-type": "application/json"})
+    r = c.post(
+        "/v1/chat/completions", content=chunks(), headers={"content-type": "application/json"}
+    )
     assert r.status_code == 413
     assert r.json()["error"]["code"] == "request_too_large"
 
@@ -196,8 +241,7 @@ async def test_sse_stream_stops_and_closes_upstream_on_disconnect(monkeypatch):
             return self.calls > 1
 
     monkeypatch.setattr("aifabric.app.run_stream", fake_run_stream)
-    out = [item async for item in _sse_stream(
-        FakeRequest(), [], object(), [], None, {"errors": 0})]
+    out = [item async for item in _sse_stream(FakeRequest(), [], object(), [], None, {"errors": 0})]
 
     assert len(out) == 1
     assert "data: " in out[0]
@@ -211,7 +255,7 @@ def test_rate_limiter_blocks_overflow():
     k = "1.2.3.4"
     assert rl.allow(k) is True
     assert rl.allow(k) is True
-    assert rl.allow(k) is False          # 3rd within the window is throttled
+    assert rl.allow(k) is False  # 3rd within the window is throttled
 
 
 def test_rate_limiter_zero_disabled():
@@ -222,14 +266,34 @@ def test_rate_limiter_zero_disabled():
 def test_rate_limit_returns_429_after_cap(monkeypatch):
     s = make_settings()
     s.routing.rate_per_minute = 1
+
     async def fake_run_chat(targets, req, messages, registry):
-        return {"id": "x", "object": "chat.completion",
-                "choices": [{"index": 0, "message": {"role": "assistant", "content": "ok"},
-                             "finish_reason": "stop"}]}, targets[0]
+        return {
+            "id": "x",
+            "object": "chat.completion",
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {"role": "assistant", "content": "ok"},
+                    "finish_reason": "stop",
+                }
+            ],
+        }, targets[0]
+
     monkeypatch.setattr("aifabric.app.run_chat", fake_run_chat)
     c = TestClient(create_app(s))
-    assert c.post("/v1/chat/completions", json={"messages": [{"role": "user", "content": "a"}]}).status_code == 200
-    assert c.post("/v1/chat/completions", json={"messages": [{"role": "user", "content": "b"}]}).status_code == 429
+    assert (
+        c.post(
+            "/v1/chat/completions", json={"messages": [{"role": "user", "content": "a"}]}
+        ).status_code
+        == 200
+    )
+    assert (
+        c.post(
+            "/v1/chat/completions", json={"messages": [{"role": "user", "content": "b"}]}
+        ).status_code
+        == 429
+    )
 
 
 # ------------------------------------------------- routing / request errors
@@ -240,16 +304,23 @@ def test_chat_invalid_body_returns_400():
 
 def test_chat_no_backend_returns_503(monkeypatch):
     from aifabric.errors import NoBackendAvailable
+
     async def fake_run_chat(targets, req, messages, registry):
         raise NoBackendAvailable("nothing")
+
     monkeypatch.setattr("aifabric.app.run_chat", fake_run_chat)
     c = TestClient(create_app(make_settings()))
-    assert c.post("/v1/chat/completions", json={"messages": [{"role": "user", "content": "hi"}]}).status_code == 503
+    assert (
+        c.post(
+            "/v1/chat/completions", json={"messages": [{"role": "user", "content": "hi"}]}
+        ).status_code
+        == 503
+    )
 
 
 def test_completions_no_local_model_returns_503():
     s = make_settings()
-    s.self.models = Models()   # no default/general empty -> nothing to route
+    s.self.models = Models()  # no default/general empty -> nothing to route
     c = TestClient(create_app(s))
     assert c.post("/v1/completions", json={"prompt": "hi"}).status_code == 503
 
@@ -257,8 +328,11 @@ def test_completions_no_local_model_returns_503():
 def test_announce_bad_address_returns_400():
     """An announce carrying a link-local/metadata address must be rejected (SSRF)."""
     c = TestClient(create_app(make_settings()))
-    r = c.post("/v1/announce", headers={"x-cluster-key": "cluster-secret"},
-               json={"name": "evil", "address": "169.254.169.254"})
+    r = c.post(
+        "/v1/announce",
+        headers={"x-cluster-key": "cluster-secret"},
+        json={"name": "evil", "address": "169.254.169.254"},
+    )
     assert r.status_code == 400
 
 
@@ -267,11 +341,21 @@ def test_system_prompt_prepended(monkeypatch):
     s = make_settings()
     s.gateway.extra_system_prompt = "BE SYSTEMATIC"
     captured = {}
+
     async def fake_run_chat(targets, req, messages, registry):
         captured["messages"] = messages
-        return {"id": "x", "object": "chat.completion",
-                "choices": [{"index": 0, "message": {"role": "assistant", "content": "ok"},
-                             "finish_reason": "stop"}]}, targets[0]
+        return {
+            "id": "x",
+            "object": "chat.completion",
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {"role": "assistant", "content": "ok"},
+                    "finish_reason": "stop",
+                }
+            ],
+        }, targets[0]
+
     monkeypatch.setattr("aifabric.app.run_chat", fake_run_chat)
     c = TestClient(create_app(s))
     r = c.post("/v1/chat/completions", json={"messages": [{"role": "user", "content": "do it"}]})
@@ -284,13 +368,30 @@ def test_system_prompt_concats_existing_system(monkeypatch):
     s = make_settings()
     s.gateway.extra_system_prompt = "EXTRA"
     captured = {}
+
     async def fake_run_chat(targets, req, messages, registry):
         captured["messages"] = messages
-        return {"id": "x", "object": "chat.completion",
-                "choices": [{"index": 0, "message": {"role": "assistant", "content": "ok"},
-                             "finish_reason": "stop"}]}, targets[0]
+        return {
+            "id": "x",
+            "object": "chat.completion",
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {"role": "assistant", "content": "ok"},
+                    "finish_reason": "stop",
+                }
+            ],
+        }, targets[0]
+
     monkeypatch.setattr("aifabric.app.run_chat", fake_run_chat)
     c = TestClient(create_app(s))
-    c.post("/v1/chat/completions", json={"messages": [
-        {"role": "system", "content": "ORIGINAL"}, {"role": "user", "content": "hi"}]})
+    c.post(
+        "/v1/chat/completions",
+        json={
+            "messages": [
+                {"role": "system", "content": "ORIGINAL"},
+                {"role": "user", "content": "hi"},
+            ]
+        },
+    )
     assert captured["messages"][0].content == "ORIGINAL\n\nEXTRA"

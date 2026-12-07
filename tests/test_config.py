@@ -1,10 +1,13 @@
-# -*- coding: utf-8 -*-
 """config 模块测试: 加载、node_id 持久化、cors 拆分、cloud.enabled 门控、resolve_api_key。"""
-from pathlib import Path
 
 from aifabric.config import (
-    CloudConfig, CloudProvider, GatewayConfig, PeerConfig, Settings,
-    load_settings, resolve_api_key,
+    CloudConfig,
+    CloudProvider,
+    GatewayConfig,
+    PeerConfig,
+    Settings,
+    load_settings,
+    resolve_api_key,
 )
 
 
@@ -30,9 +33,9 @@ def test_cors_comma_string_split():
 
 def test_node_id_generated_and_persisted(tmp_path, monkeypatch):
     monkeypatch.setenv("AIFABRIC_STATE", str(tmp_path / "st.json"))
-    s = load_settings(None)          # no config -> built-in defaults
+    s = load_settings(None)  # no config -> built-in defaults
     assert s.self.node_id
-    s2 = load_settings(None)         # second load reuses persisted id
+    s2 = load_settings(None)  # second load reuses persisted id
     assert s2.self.node_id == s.self.node_id
     assert (tmp_path / "st.json").exists()
 
@@ -43,9 +46,13 @@ def test_node_id_respected_when_pinned():
 
 
 def test_cloud_enabled_gating():
-    s = Settings(cloud=CloudConfig(
-        enabled=False, order=["x"],
-        providers={"x": CloudProvider(name="x", kind="openai", model="m", api_key_env="X")}))
+    s = Settings(
+        cloud=CloudConfig(
+            enabled=False,
+            order=["x"],
+            providers={"x": CloudProvider(name="x", kind="openai", model="m", api_key_env="X")},
+        )
+    )
     assert s.cloud.enabled is False
 
 
@@ -58,7 +65,9 @@ def test_resolve_api_key_from_env(monkeypatch):
 def test_resolve_api_key_ignores_inline(monkeypatch):
     """Red-line: credentials come from the environment ONLY. An inline key on
     disk must not be honoured (it would be a committed secret)."""
-    p = CloudProvider(name="d", kind="openai", model="m", api_key_env="DEEPSEEK_API_KEY", api_key="inline")
+    p = CloudProvider(
+        name="d", kind="openai", model="m", api_key_env="DEEPSEEK_API_KEY", api_key="inline"
+    )
     monkeypatch.setenv("DEEPSEEK_API_KEY", "env")
     assert resolve_api_key(p) == "env"
 

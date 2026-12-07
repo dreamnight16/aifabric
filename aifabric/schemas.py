@@ -5,9 +5,10 @@ OpenAI-compatible client / library can point at this gateway. A few
 non-standard fields (`task`, `prefer`) let callers bypass heuristics,
 which is useful for the 4th-router logic.
 """
+
 from __future__ import annotations
 
-from typing import Any, List, Optional, Union
+from typing import Any
 
 from pydantic import BaseModel, Field
 
@@ -15,31 +16,33 @@ from pydantic import BaseModel, Field
 class ChatMessage(BaseModel):
     role: str
     content: Any = None  # str | List[content parts]
-    name: Optional[str] = None
+    name: str | None = None
 
 
 class ChatCompletionRequest(BaseModel):
     model: str = "auto"
-    messages: List[ChatMessage] = Field(default_factory=list)
-    temperature: Optional[float] = None
-    top_p: Optional[float] = None
-    max_tokens: Optional[int] = None
+    messages: list[ChatMessage] = Field(default_factory=list)
+    temperature: float | None = None
+    top_p: float | None = None
+    max_tokens: int | None = None
     n: int = 1
     stream: bool = False
-    stop: Optional[Union[str, List[str]]] = None
-    tools: Optional[List[Any]] = None
-    tool_choice: Optional[Any] = None
+    stop: str | list[str] | None = None
+    tools: list[Any] | None = None
+    tool_choice: Any | None = None
 
     # --- non-standard routing hints ---
-    task: Optional[str] = None       # override classification: simple/coding/reasoning/code_debug/agent/general
-    prefer: Optional[str] = None     # explicit target: e.g. "backup", "primary", "4b", "9b", model name
+    task: str | None = (
+        None  # override classification: simple/coding/reasoning/code_debug/agent/general
+    )
+    prefer: str | None = None  # explicit target: e.g. "backup", "primary", "4b", "9b", model name
 
 
 class CompletionRequest(BaseModel):
     model: str = "auto"
-    prompt: Union[str, List[Any]] = ""
-    temperature: Optional[float] = None
-    top_p: Optional[float] = None
-    max_tokens: Optional[int] = None
+    prompt: str | list[Any] = ""
+    temperature: float | None = None
+    top_p: float | None = None
+    max_tokens: int | None = None
     stream: bool = False
-    stop: Optional[Union[str, List[str]]] = None
+    stop: str | list[str] | None = None

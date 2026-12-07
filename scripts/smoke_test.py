@@ -59,7 +59,7 @@ def _request(method: str, path: str, *, payload=None, headers=None) -> tuple[int
         status = exc.code
         raw = exc.read()
     except urllib.error.URLError as exc:
-        raise SystemExit(f"ERROR: could not reach {url} ({exc})")
+        raise SystemExit(f"ERROR: could not reach {url} ({exc})") from exc
 
     text = raw.decode("utf-8", errors="replace")
     try:

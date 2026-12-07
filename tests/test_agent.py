@@ -1,5 +1,5 @@
-# -*- coding: utf-8 -*-
 """agent 模块测试: gpu_info 解析与自动降级、/health、/metrics 及 cluster_key 鉴权。"""
+
 import subprocess
 
 import pytest
@@ -11,8 +11,15 @@ from aifabric.config import GatewayConfig, Models, PeerConfig, Settings
 
 
 def make_settings(cluster_key="agent-secret"):
-    return Settings(self=PeerConfig(name="node-a", node_id="AAA", address="127.0.0.1",
-                                    cluster_key=cluster_key, models=Models(default="qwen3.5:9b")))
+    return Settings(
+        self=PeerConfig(
+            name="node-a",
+            node_id="AAA",
+            address="127.0.0.1",
+            cluster_key=cluster_key,
+            models=Models(default="qwen3.5:9b"),
+        )
+    )
 
 
 # ---------------------------------------------------------------- gpu_info
@@ -42,6 +49,7 @@ def test_gpu_info_bad_gpu_subprocess_returns_none(monkeypatch):
 def test_gpu_info_exception_returns_none(monkeypatch):
     def boom(*a, **k):
         raise OSError("nvidia-smi not found")
+
     monkeypatch.setattr("subprocess.run", boom)
     assert gpu_info() is None
 
@@ -86,27 +94,41 @@ def test_metrics_wraps_gpu_none():
 
 # ---- security behaviors added in the open-source hardening pass ----
 
+
 def test_agent_nonloopback_bind_refuses_without_cluster_key():
     """An agent reachable off-loopback with no cluster_key must refuse to start."""
-    s = Settings(gateway=GatewayConfig(bind_host="0.0.0.0"),
-                 self=PeerConfig(name="node-a", node_id="AAA", address="127.0.0.1", cluster_key=""))
-    with pytest.raises(RuntimeError):
-        with TestClient(create_agent_app(s)):
-            pass
+    s = Settings(
+        gateway=GatewayConfig(bind_host="0.0.0.0"),
+        self=PeerConfig(name="node-a", node_id="AAA", address="127.0.0.1", cluster_key=""),
+    )
+    with pytest.raises(RuntimeError), TestClient(create_agent_app(s)):
+        pass
 
 
 def _scope(headers=()):
-    return {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1",
-            "method": "GET", "scheme": "http", "path": "/metrics",
-            "headers": headers, "query_string": b"",
-            "client": ("1.2.3.4", 1000), "server": ("x", 80)}
+    return {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "GET",
+        "scheme": "http",
+        "path": "/metrics",
+        "headers": headers,
+        "query_string": b"",
+        "client": ("1.2.3.4", 1000),
+        "server": ("x", 80),
+    }
 
 
 def test_check_cluster_nonloopback_no_key_raises():
     """Fail-closed: a non-loopback agent with no cluster_key rejects every probe."""
-    s = Settings(gateway=GatewayConfig(bind_host="0.0.0.0"),
-                 self=PeerConfig(name="node-a", node_id="AAA", address="127.0.0.1", cluster_key=""))
-    with pytest.raises(__import__("aifabric.errors", fromlist=["AuthenticationRequired"]).AuthenticationRequired):
+    s = Settings(
+        gateway=GatewayConfig(bind_host="0.0.0.0"),
+        self=PeerConfig(name="node-a", node_id="AAA", address="127.0.0.1", cluster_key=""),
+    )
+    with pytest.raises(
+        __import__("aifabric.errors", fromlist=["AuthenticationRequired"]).AuthenticationRequired
+    ):
         _check_cluster(s, Request(_scope()))
 
 
@@ -114,7 +136,9 @@ def test_check_cluster_wrong_key_rejected():
     """Timing-safe compare: a mismatched x-cluster-key must be rejected."""
     s = make_settings(cluster_key="real-secret")
     req = Request(_scope(headers=[(b"x-cluster-key", b"wrong")]))
-    with pytest.raises(__import__("aifabric.errors", fromlist=["AuthenticationRequired"]).AuthenticationRequired):
+    with pytest.raises(
+        __import__("aifabric.errors", fromlist=["AuthenticationRequired"]).AuthenticationRequired
+    ):
         _check_cluster(s, req)
 
 
