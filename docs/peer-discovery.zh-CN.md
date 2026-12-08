@@ -469,7 +469,7 @@ discovery:
 
 - **任何非回环绑定都必需 `api_key`。** 如果 `gateway.bind_host` 不是 `127.0.0.1`（或另一个回环别名），网关在没有非空 `api_key` 的情况下会拒绝启动。此后，发往 OpenAI 兼容 API 的客户端请求必须携带 `Authorization: Bearer <api_key>`。
 - **`cluster_key` 给 announce/peers 做鉴权。** `/v1/announce` 和 `/v1/peers`（在网关上）都需要在 `X-Cluster-Key` 请求头里带上匹配的 `cluster_key`。错误或缺失的 key 会得到 `401`。
-- **永远不要提交密钥。** 只随附带占位值的 `config.example.yaml`。真正的 `api_key`/`cluster_key` 值来自环境变量，或一份被 git 忽略的带外配置。
+- **永远不要提交密钥。** 只随附带占位值的 `config.example.yaml`。实际 `api_key`/`cluster_key` 值来自环境变量，或一份被 git 忽略的带外配置。
 - **云密钥只来自环境变量。** 厂商凭据（如 `ANTHROPIC_API_KEY`、`DEEPSEEK_API_KEY`、`KIMI_API_KEY`）从环境读取，绝不来自配置文件。厂商模型见 [`config-reference.zh-CN.md`](config-reference.zh-CN.md#cloud)。
 - **默认是回环。** 网关和节点代理的绑定默认都是 `127.0.0.1`。暴露到共享网络是一个显式、可被误配置的选择，不是开箱即用的状态。
 

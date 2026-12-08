@@ -177,7 +177,7 @@ response (SSE or JSON) to client
 
 ### 4.3 任務型態與模型的對應（示意）
 
-分類器（`TaskType`）與每台節點服務的模型共同驅動這個對應。底下的示意容量只是佔位；真正的部署會依每台節點實際的 Ollama 模型來指定：
+分類器（`TaskType`）與每台節點服務的模型共同驅動這個對應。底下的示意容量只是佔位；實際部署會依每台節點實際的 Ollama 模型來指定：
 
 | TaskType | 意圖 | 目標模型（示意） |
 |----------|--------|-----------------------|
@@ -210,7 +210,7 @@ response (SSE or JSON) to client
 
 ### 5.1 非串流（`run_chat`）
 
-排序好的目標清單會依序走完。節點上可重試的傳輸錯誤（`httpx.HTTPError`、`BackendError`、`OSError`）會把那個 `node_key` 標成失敗，然後移到下一個候選。轉譯層裡真正的 bug——`ValueError`、schema 不符——**不會**被當成「節點掛了」；它會大聲地傳播出去（`→ 500`），因為在另一台節點上默默重跑一個壞請求會掩蓋掉缺陷。如果所有候選都失敗，用戶端會拿到 `NoBackendAvailable` 錯誤。
+排序好的目標清單會依序走完。節點上可重試的傳輸錯誤（`httpx.HTTPError`、`BackendError`、`OSError`）會把那個 `node_key` 標成失敗，然後移到下一個候選。轉譯層裡的實際 bug——`ValueError`、schema 不符——**不會**被當成「節點掛了」；它會大聲地傳播出去（`→ 500`），因為在另一台節點上默默重跑一個壞請求會掩蓋掉缺陷。如果所有候選都失敗，用戶端會拿到 `NoBackendAvailable` 錯誤。
 
 ### 5.2 串流（`run_stream`）
 

@@ -108,7 +108,7 @@
 | `max_attempts` | `int` | `0` | 每個請求嘗試的計畫目標上限（`0` = 無上限）。 |
 | `classify_with_model` | `bool` | `false` | *已聲明；尚未接上*——分類器一律基於關鍵字。 |
 | `prefer_hint` | `str` | `auto` | *已聲明；尚未讀取。* |
-| `timeout_s` | `float` | `30` | *已聲明；尚未讀取。* 真正的對外逾時是 `backends.HTTP_TIMEOUT`（連線 5s、讀取 600s）。 |
+| `timeout_s` | `float` | `30` | *已聲明；尚未讀取。* 實際對外逾時是 `backends.HTTP_TIMEOUT`（連線 5s、讀取 600s）。 |
 | `rate_per_minute` | `int` | `0` | 每**用戶端主機**每分鐘的請求上限（`0` = 停用）。每個直接主機一個桶；`X-Forwarded-For` 刻意不信任。 |
 | `max_inflight` | `int` | `0` | 本閘道行程同時派送到後端的請求上限（`0` = 停用）。 |
 | `max_waiters` | `int` | `0` | 依 FIFO 等待槽位的請求上限（要求 `max_inflight > 0`）。 |

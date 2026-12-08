@@ -469,7 +469,7 @@ discovery:
 
 - **任何非迴路綁定都需要 `api_key`。** 若 `gateway.bind_host` 不是 `127.0.0.1`（或其他迴路別名），閘道在沒有非空 `api_key` 的情況下會拒絕啟動。對 OpenAI 相容 API 的用戶端請求因而必須帶上 `Authorization: Bearer <api_key>`。
 - **`cluster_key` 用來鑑權廣播/對等。** `/v1/announce` 與 `/v1/peers`（在閘道上）都要求在 `X-Cluster-Key` 標頭裡帶相符的 `cluster_key`。錯誤或缺少金鑰就是 `401`。
-- **絕不提交密鑰。** `config.example.yaml` 只放佔位值。真正的 `api_key`/`cluster_key` 值來自環境變數，或一份被 git 忽略的帶外設定。
+- **絕不提交密鑰。** `config.example.yaml` 只放佔位值。實際 `api_key`/`cluster_key` 值來自環境變數，或一份被 git 忽略的帶外設定。
 - **雲端金鑰只從環境變數來。** 廠商憑證（例如 `ANTHROPIC_API_KEY`、`DEEPSEEK_API_KEY`、`KIMI_API_KEY`）只從環境讀取，從不來自設定檔。廠商模型見 [`config-reference.zh-TW.md`](config-reference.zh-TW.md#雲端)。
 - **預設值是迴路。** 閘道與節點代理的綁定預設值都是 `127.0.0.1`。暴露到共享網路上是一個明確、可誤設的選擇，而非開箱即用的狀態。
 

@@ -113,7 +113,7 @@
 | `max_attempts` | `int` | `0` | 每个请求尝试的计划目标上限（`0` = 不限）。 |
 | `classify_with_model` | `bool` | `false` | *已声明；尚未接入*——分类器始终基于关键词。 |
 | `prefer_hint` | `str` | `auto` | *已声明；尚未读取。* |
-| `timeout_s` | `float` | `30` | *已声明；尚未读取。*真正的对外超时是 `backends.HTTP_TIMEOUT`（连接 5 秒，读取 600 秒）。 |
+| `timeout_s` | `float` | `30` | *已声明；尚未读取。* 实际对外超时是 `backends.HTTP_TIMEOUT`（连接 5 秒，读取 600 秒）。 |
 | `rate_per_minute` | `int` | `0` | 每**客户端主机**每分钟的请求上限（`0` = 关闭）。每个直连主机一个桶；`X-Forwarded-For` 被刻意不信任。 |
 | `max_inflight` | `int` | `0` | 本网关进程同时派发到后端的请求上限（`0` = 关闭）。 |
 | `max_waiters` | `int` | `0` | 按 FIFO 等待槽位的请求上限（要求 `max_inflight > 0`）。 |

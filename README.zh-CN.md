@@ -298,10 +298,10 @@ aifabric 保持与 OpenAI 线上兼容，并给请求/响应载荷加了几个�
 
 ## 当前的局限
 
-aifabric 是 `0.2.0`，有些配置字段是为了向前兼容而存在，其实**是死配置**——它们在 schema 里声明了、也给了默认值，但运行时并不理会。开启它们没有任何效果。某处文档把它描述成"可用的"，请以代码为准。权威清单在 [`docs/config-reference.md`](docs/config-reference.zh-CN.md) 的"尚未实现的字段"表格里；简言之：
+aifabric 是 `0.2.0`。以下配置字段在 schema 中声明并带默认值，但运行时不会读取，开启无效。完整清单见 [`docs/config-reference.md`](docs/config-reference.zh-CN.md) 的“尚未实现的字段”表格：
 
 - `discovery.probe_fallback`——声明了；对等节点的健康直接从配置里信（`assume_available_when_unknown`），不发送 `/metrics` 探测。
-- `routing.classify_with_model`、`routing.prefer_hint`、`routing.timeout_s`——声明了，没读。真正的对外超时是 `backends.HTTP_TIMEOUT`。
+- `routing.classify_with_model`、`routing.prefer_hint`、`routing.timeout_s`——声明了，没读。实际对外超时是 `backends.HTTP_TIMEOUT`。
 - `classify.locale`、`classify.keyword_file`——声明了，没读；分类器自带中文+英文关键词表。
 - `gateway.max_request_tokens`——声明了，没强制。
 - 未知模型的请求返回 `503`（没有后端匹配），而不是 `404` `ModelNotFound`——`errors.py` 里的类型化错误存在，但从未被抛出。

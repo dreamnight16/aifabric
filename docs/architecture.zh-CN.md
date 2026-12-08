@@ -210,7 +210,7 @@ response (SSE or JSON) to client
 
 ### 5.1 非流式（`run_chat`）
 
-有序目标列表按顺序遍历。对等节点上的一个可重试传输故障（`httpx.HTTPError`、`BackendError`、`OSError`）会把那个 `node_key` 标记为失败，并转向下一个候选。翻译层里真正的 bug——一个 `ValueError`、一次 schema 不匹配——**不会**被当成"节点宕机"；它会大声地向外传播（`→ 500`），因为在另一台节点上悄悄重跑一个坏请求会掩盖这个缺陷。如果所有候选都失败，客户端会得到一个 `NoBackendAvailable` 错误。
+有序目标列表按顺序遍历。对等节点上的一个可重试传输故障（`httpx.HTTPError`、`BackendError`、`OSError`）会把那个 `node_key` 标记为失败，并转向下一个候选。翻译层里的实际 bug——一个 `ValueError`、一次 schema 不匹配——**不会**被当成"节点宕机"；它会大声地向外传播（`→ 500`），因为在另一台节点上悄悄重跑一个坏请求会掩盖这个缺陷。如果所有候选都失败，客户端会得到一个 `NoBackendAvailable` 错误。
 
 ### 5.2 流式（`run_stream`）
 
@@ -273,7 +273,7 @@ for target in targets:
 - **API 密钥**是任何非回环绑定所必需的。默认绑定是 `127.0.0.1`；如果 `gateway.bind_host` 被改成非回环接口，就必须有 `gateway.api_key`，否则网关拒绝启动。客户端在 `/v1/*` 上以 Bearer token 提供它。
 - **集群密钥**为对等节点控制面做鉴权。`peer.cluster_key` 和 `peers[].cluster_key` 的每一条都必须一致；`/v1/announce` 和 `/v1/peers` 会校验它。集群密钥不匹配或缺失的节点，gossip 上不被信任。
 - **云密钥只来自环境。** `provider.api_key_env` 指明一个环境变量（如 `ANTHROPIC_API_KEY`、`DEEPSEEK_API_KEY`、`KIMI_API_KEY`）。任何云厂商密钥都不能出现在 YAML 配置里。这个包拒绝从磁盘读取云凭证。
-- **绝不提交密钥。** 所有配置都以随附的配置模板发布（`config.example.yaml`、`config.single-node.yaml`）；真正的密钥存放在环境里。
+- **绝不提交密钥。** 所有配置都以随附的配置模板发布（`config.example.yaml`、`config.single-node.yaml`）；实际密钥存放在环境里。
 
 ---
 

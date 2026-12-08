@@ -298,10 +298,10 @@ aifabric 保持與 OpenAI 線上相容，並給請求/回應載荷加了幾個�
 
 ## 目前的限制
 
-aifabric 是 `0.2.0`，有些設定欄位是為了向前相容而存在，其實**是失效設定**——它們在 schema 裡聲明了、也給了預設值，但執行期並不理會。開啟它們沒有任何效果。某處文件把它描述成「可用」，請以程式碼為準。權威清單在 [`docs/config-reference.md`](docs/config-reference.zh-TW.md) 的「尚未實作的欄位」表格裡；簡言之：
+aifabric 是 `0.2.0`。以下設定欄位在 schema 中宣告並帶預設值，但執行期不會讀取，開啟無效。完整清單見 [`docs/config-reference.md`](docs/config-reference.zh-TW.md) 的「尚未實作的欄位」表格：
 
 - `discovery.probe_fallback`——聲明了；對等節點的健康直接從設定裡信（`assume_available_when_unknown`），不送 `/metrics` 探測。
-- `routing.classify_with_model`、`routing.prefer_hint`、`routing.timeout_s`——聲明了，沒讀。真正的對外逾時是 `backends.HTTP_TIMEOUT`。
+- `routing.classify_with_model`、`routing.prefer_hint`、`routing.timeout_s`——聲明了，沒讀。實際對外逾時是 `backends.HTTP_TIMEOUT`。
 - `classify.locale`、`classify.keyword_file`——聲明了，沒讀；分類器內建中文+英文關鍵字表。
 - `gateway.max_request_tokens`——聲明了，沒強制。
 - 未知模型的請求回傳 `503`（沒有後端相符），而不是 `404` `ModelNotFound`——`errors.py` 裡的型別化錯誤存在，但從未被拋出。
