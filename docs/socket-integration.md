@@ -1,14 +1,17 @@
 # Real-socket integration tests
 
-`tests/test_socket_integration.py` starts real uvicorn servers on
-ephemeral loopback ports and talks to them with independent `httpx` TCP clients.
-It exists for the admission and streaming lifecycle behavior that an in-process
-ASGI transport cannot exercise:
+`tests/test_socket_integration.py` and `tests/test_socket_gossip.py` start real
+uvicorn servers on ephemeral loopback ports and talk to them with independent
+`httpx` TCP clients. They exist for lifecycle behavior that an in-process ASGI
+transport cannot exercise. The first file covers admission and streaming:
 
 - the client closing the TCP connection before or after the first SSE byte,
 - the gateway noticing the disconnect and releasing its admission slot,
 - a paused client applying real TCP backpressure to the upstream,
 - a stopped upstream port causing a real connection failure and peer failover.
+
+The second file covers discovery: two gateways configured as each other's seed
+peer, each running the real announce loop against the other `/v1/announce`.
 
 The upstream is a small FastAPI app that speaks Ollama's NDJSON shape. It is
 deliberately deterministic: it is not a real Ollama process, GPU, or model.
@@ -32,14 +35,20 @@ backend adapters, and only the upstream server is fake.
 | `test_queue_timeout_returns_503_and_recovers` | A full slot plus one waiter produces `503 queue_timeout` after the configured wait. Metrics show `inflight=1`, `waiters=0`, `rejected_timeout=1`, then recover. |
 | `test_slow_client_holds_slot_then_releases` | A client that stops reading does not free the slot. A second request waits in the queue rather than being rejected, and both complete once the first client resumes. |
 | `test_stopped_self_node_fails_over_to_peer` | After the self node's upstream port is stopped, a coding request and a streaming request both fail over to the peer. The stream ends with `data: [DONE]`. |
+| `test_two_gateways_discover_each_other` | Two gateways on their own ports seed each other, run the announce loop, and each `/v1/peers` lists the other as available. A wrong cluster key is rejected on `/v1/peers` and `/v1/announce`. |
 
-All tests use `port=0`; no test binds port 4000 or depends on a fixed port.
+The admission/streaming tests bind `port=0`. The gossip test reserves two
+ephemeral ports before binding so each gateway can be configured with the
+other's address. No test binds port 4000 or depends on a fixed port.
 
 ## Run
 
 ```bash
-# Only the real-socket tests
-python -m pytest -q tests/test_socket_integration.py
+# Both real-socket modules
+python -m pytest -q tests/test_socket_integration.py tests/test_socket_gossip.py
+
+# Only discovery
+python -m pytest -q tests/test_socket_gossip.py
 
 # One case, verbose
 python -m pytest -q tests/test_socket_integration.py -k queue_timeout -vv
@@ -52,9 +61,9 @@ Windows, Python 3.14.3, FastAPI 0.136.1, httpx 0.28.1, uvicorn 0.47.0,
 Starlette 1.0.0:
 
 ```text
-$ python -m pytest -q tests/test_socket_integration.py
-......                                                                   [100%]
-6 passed, 2 warnings in 17.93s
+$ python -m pytest -q tests/test_socket_integration.py tests/test_socket_gossip.py
+.......                                                                  [100%]
+7 passed, 2 warnings in 16.85s
 ```
 
 The two warnings are deprecations emitted by the installed `websockets`
@@ -76,7 +85,9 @@ Real:
 - the gateway's real admission controller, routing, fallback, and Ollama
   backend adapter,
 - actual connection refusal when the self upstream is stopped,
-- actual request-generator cancellation when the HTTP client disconnects.
+- actual request-generator cancellation when the HTTP client disconnects,
+- actual announce requests between two gateways and the cluster-key gate on
+  `/v1/announce` and `/v1/peers`.
 
 Simulated:
 
@@ -85,6 +96,7 @@ Simulated:
 - node failure is a stopped local listener, not a killed process, machine
   loss, or network partition,
 - all traffic is loopback; no WAN latency, packet loss, NAT, TLS, or proxy,
+- peer discovery is two loopback gateways, not a multi-host mesh or partition;
 - only peer failover is covered; cloud providers and their streaming
   translation are not contacted,
 - one machine and one OS per run; IPv6 and non-Windows network stacks are not
