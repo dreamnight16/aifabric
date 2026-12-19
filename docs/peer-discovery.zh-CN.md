@@ -71,7 +71,7 @@ class PeerRecord:
 
 ### 1.5 存活
 
-存活由 **announce 刷新**驱动，而不是专门的心跳探测：每台节点每隔 `discovery.announce_interval_s` 推送一次自己的自述，而 `prune_expired` 会丢弃任何在 `discovery.peer_ttl_s` 内没有刷新的东西。如果某对等节点只通过地址认识（健康状态未知），且 `discovery.probe_fallback` 开启，路由器会探测一次该对等节点的 `:9888/metrics` 来了解它的 GPU 并确认它还活着。一次缺失的 announce 加上过期的 TTL，就是“节点下线”的信号；下一次可接受的 announce 会自动把它重新插回来。
+存活状态由 **announce 刷新**维持，而不是靠专门的心跳探测：每台节点每隔 `discovery.announce_interval_s` 推送一次自己的自述，而 `prune_expired` 会丢弃任何在 `discovery.peer_ttl_s` 内没有刷新的东西。如果某对等节点只通过地址认识（健康状态未知），且 `discovery.probe_fallback` 开启，路由器会探测一次该对等节点的 `:9888/metrics` 来了解它的 GPU 并确认它还活着。一次缺失的 announce 加上过期的 TTL，就是“节点下线”的信号；下一次可接受的 announce 会自动把它重新插回来。
 
 ---
 

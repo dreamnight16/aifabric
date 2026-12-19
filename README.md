@@ -9,8 +9,9 @@ endpoint. There is no central coordinator: each machine is a peer, reports its
 own capacity, and takes a turn handling requests. When a peer is busy or offline,
 the router tries the next one and only then considers a configured cloud fallback.
 
-Point any OpenAI-compatible client at one node and it can transparently use the
-compute of the whole fabric.
+Point any OpenAI-compatible client at one node. The router forwards requests
+to that node or any available peer, so the client can reach the compute of the
+whole fabric without code changes.
 
 ![Request lifecycle with bounded admission](docs/images/admission-flow.svg)
 
@@ -21,8 +22,8 @@ compute of the whole fabric.
 - **Modality-agnostic fabric.** The peer-discovery, routing, and failover layers
   don't care what a payload is — they move *compute* around. The **first (and, as
   of `0.2.0`, only) implemented payload is text LLM inference** via Ollama and
-  OpenAI-compatible cloud providers. Add an image, embedding, or speech backend
-  and the same fabric carries it — but that is future work, not a live feature.
+  OpenAI-compatible cloud providers. Image, embedding, and speech backends are
+  not implemented yet; adding them is future work.
 - **Not an inference engine.** AIFabric doesn't serve models itself; it routes to
   the Ollama and cloud backends sitting behind each node.
 - **Not a hub.** There is no controller. Every node is a peer.
@@ -306,9 +307,9 @@ Response fields from reasoning backends also remain visible:
   carried on the returned `message` (and on the first `delta` of a stream) so
   clients can surface or discard it as they wish.
 
-Both `task` and `prefer` are convenient for a "4th router" that drives aifabric
-from its own logic rather than relying on the built-in heuristics; leave them
-unset to use the automatic classifier and router.
+Both `task` and `prefer` are useful when an external router makes the decision
+instead of the built-in heuristics; leave them unset to use the automatic
+classifier and router.
 
 ---
 

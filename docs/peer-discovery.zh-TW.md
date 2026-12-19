@@ -71,7 +71,7 @@ class PeerRecord:
 
 ### 1.5 活性
 
-活性由**廣播更新（announce refresh）**驅動，而非專用的心跳探測：每台節點每隔 `discovery.announce_interval_s` 推送一次自述，`prune_expired` 則丟掉在 `discovery.peer_ttl_s` 內沒被更新的任何項目。如果某個對等節點只靠位址認識（健康未知）且 `discovery.probe_fallback` 開啟，路由器就會打一次那個對等節點的 `:9888/metrics`，以得知它的 GPU 並確認它還活著。缺少廣播加上 TTL 過期，就是「節點掛了」的訊號；下一次可接受的廣播會自動把它重新插回來。
+活性由**廣播更新（announce refresh）**維持，而非專用的心跳探測：每台節點每隔 `discovery.announce_interval_s` 推送一次自述，`prune_expired` 則丟掉在 `discovery.peer_ttl_s` 內沒被更新的任何項目。如果某個對等節點只靠位址認識（健康未知）且 `discovery.probe_fallback` 開啟，路由器就會打一次那個對等節點的 `:9888/metrics`，以得知它的 GPU 並確認它還活著。缺少廣播加上 TTL 過期，就是「節點掛了」的訊號；下一次可接受的廣播會自動把它重新插回來。
 
 ---
 
