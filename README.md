@@ -17,6 +17,12 @@ whole fabric without code changes.
 
 *Admission is checked after routing and before backend dispatch. Limits apply per gateway process; the gateway does not reserve capacity on peers.*
 
+Queued chats refresh the route when a slot opens. A disconnect during the
+wait removes the request from the queue. During inference the gateway
+cancels its upstream call. Ollama chat returns `finish_reason="length"`
+when generation hits the token limit, including SSE. See the
+[loopback and local model tests](docs/socket-integration.md).
+
 ## What it is, and what it isn't
 
 - **Modality-agnostic fabric.** The peer-discovery, routing, and failover layers
