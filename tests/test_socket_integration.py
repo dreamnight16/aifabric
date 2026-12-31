@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import socket
 import threading
 import time
 from collections.abc import AsyncIterator, Iterator
@@ -552,9 +553,17 @@ async def test_slow_client_holds_slot_then_releases() -> None:
             queue_timeout_s=5.0,
         )
         with serve(gateway.app) as gateway_server:
+            # A Linux loopback socket can buffer the entire response. Bound
+            # both sending sockets before accept so the pause really propagates.
+            for service in (upstream, gateway_server):
+                listener = service.server.servers[0].sockets[0]
+                listener.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 64 * 1024)
+            transport = httpx.AsyncHTTPTransport(
+                socket_options=[(socket.SOL_SOCKET, socket.SO_RCVBUF, 64 * 1024)]
+            )
             async with (
                 httpx.AsyncClient(
-                    trust_env=False, base_url=gateway_server.url, timeout=20.0
+                    trust_env=False, base_url=gateway_server.url, timeout=20.0, transport=transport
                 ) as client,
                 httpx.AsyncClient(trust_env=False, timeout=5.0) as _admin,
             ):
