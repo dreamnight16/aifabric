@@ -51,6 +51,7 @@ class UpstreamState:
 
     def __init__(self) -> None:
         self._release = threading.Event()
+        self.unary_disconnected = threading.Event()
         self.requests = 0
         self.active_streams = 0
         self.closed_streams = 0
@@ -100,6 +101,7 @@ def make_upstream(state: UpstreamState) -> FastAPI:
         state.release()
         return {"released": True}
 
+    @app.post("/api/generate")
     @app.post("/api/chat")
     async def chat(request: Request) -> Any:
         body = await request.json()
@@ -108,6 +110,12 @@ def make_upstream(state: UpstreamState) -> FastAPI:
         state.begin(model)
 
         if not stream:
+            if model == "hold-unary" and state.requests == 1:
+                while not state.released():
+                    if await request.is_disconnected():
+                        state.unary_disconnected.set()
+                        break
+                    await asyncio.sleep(0.01)
             return JSONResponse(
                 {
                     "model": model,
@@ -305,6 +313,81 @@ async def _active(admin: httpx.AsyncClient, base: str) -> dict[str, Any] | None:
 async def _closed(admin: httpx.AsyncClient, base: str) -> dict[str, Any] | None:
     state = await upstream_state(admin, base)
     return state if state["closed_streams"] >= 1 and state["active_streams"] == 0 else None
+
+
+async def cancel_request(task: asyncio.Task) -> None:
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        ("/v1/chat/completions", chat_payload()),
+        ("/v1/chat/completions", chat_payload(stream=True)),
+        ("/v1/completions", {"prompt": "waiting"}),
+    ],
+)
+async def test_disconnect_while_queued_never_reaches_backend(path, body) -> None:
+    state = UpstreamState()
+    with serve(make_upstream(state), lifespan="off") as upstream:
+        gateway = Gateway(
+            upstream.port,
+            self_model="gated-model",
+            max_inflight=1,
+            max_waiters=1,
+            queue_timeout_s=8,
+        )
+        with serve(gateway.app) as server:
+            async with httpx.AsyncClient(base_url=server.url, trust_env=False) as client:
+                async with client.stream(
+                    "POST", "/v1/chat/completions", json=chat_payload(stream=True)
+                ) as active:
+                    await wait_active(client, upstream.url)
+                    blocked = asyncio.create_task(client.post(path, json=body))
+                    await wait_until(lambda: one_waiter(client))
+                    await cancel_request(blocked)
+
+                    async def drained():
+                        metrics = await admission_state(client)
+                        return metrics if metrics["waiters"] == 0 else None
+
+                    metrics = await wait_until(drained, timeout=2)
+                    assert metrics["inflight"] == 1
+                    assert metrics["rejected_timeout"] == 0
+                    replacement = asyncio.create_task(client.post(path, json=body))
+                    await wait_until(lambda: one_waiter(client))
+                    state.release()
+                    assert b"[DONE]" in await active.aread()
+                    assert (await replacement).status_code == 200
+                await wait_until(lambda: no_inflight(client))
+                assert (await upstream_state(client, upstream.url))["requests"] == 2
+
+
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [("/v1/chat/completions", chat_payload()), ("/v1/completions", {"prompt": "busy"})],
+)
+async def test_disconnect_during_unary_request_closes_upstream(path, body) -> None:
+    state = UpstreamState()
+    with serve(make_upstream(state), lifespan="off") as upstream:
+        gateway = Gateway(upstream.port, self_model="hold-unary", max_inflight=1, max_waiters=0)
+        with serve(gateway.app) as server:
+            async with httpx.AsyncClient(base_url=server.url, trust_env=False) as client:
+                try:
+                    pending = asyncio.create_task(client.post(path, json=body))
+
+                    async def started():
+                        return (await upstream_state(client, upstream.url))["requests"] == 1
+
+                    await wait_until(started)
+                    await cancel_request(pending)
+                    await wait_until(lambda: no_inflight(client), timeout=2)
+                    assert await asyncio.to_thread(state.unary_disconnected.wait, 2)
+                    assert (await client.post(path, json=body)).status_code == 200
+                finally:
+                    state.release()
 
 
 async def test_disconnect_before_first_chunk_releases_slot() -> None:

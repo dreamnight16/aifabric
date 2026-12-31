@@ -26,9 +26,12 @@ log = logging.getLogger("aifabric")
 class AdmissionLease:
     """One admitted request. release() is synchronous and idempotent."""
 
-    def __init__(self, controller: AdmissionController | None = None) -> None:
+    def __init__(
+        self, controller: AdmissionController | None = None, *, waited: bool = False
+    ) -> None:
         self._controller = controller
         self._released = False
+        self.waited = waited
 
     def release(self) -> None:
         if self._released:
@@ -111,7 +114,7 @@ class AdmissionController:
         except BaseException:
             self._discard_waiter(waiter)
             raise
-        return AdmissionLease(self)
+        return AdmissionLease(self, waited=True)
 
     def _discard_waiter(self, waiter: asyncio.Future[None]) -> None:
         try:

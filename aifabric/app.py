@@ -28,17 +28,18 @@ import hmac
 import json
 import logging
 import time
+from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 from typing import Any
 
 import httpx
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import ValidationError
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from .admission import AdmissionController, AdmissionLease
+from .admission import AdmissionController
 from .backends import HTTP_TIMEOUT
 from .classify import classify
 from .common import LOCAL_HOSTS
@@ -157,7 +158,7 @@ def _check_auth(settings: Settings, request: Request) -> None:
         raise AuthenticationRequired()
 
 
-async def _sse_stream(request: Request, targets, req, messages, registry, counter):
+async def _sse_stream(request: Request | None, targets, req, messages, registry, counter):
     """Serialize chunks to SSE, stopping when the client has gone away.
 
     The upstream generator is closed in the finally block so an aborted
@@ -166,7 +167,9 @@ async def _sse_stream(request: Request, targets, req, messages, registry, counte
     stream = run_stream(targets, req, messages, registry)
     try:
         async for chunk, _target in stream:
-            if await request.is_disconnected():
+            # A caller with a dedicated disconnect listener passes None to
+            # avoid racing it for the same ASGI receive channel.
+            if request is not None and await request.is_disconnected():
                 return
             yield f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n"
         yield "data: [DONE]\n\n"
@@ -179,23 +182,61 @@ async def _sse_stream(request: Request, targets, req, messages, registry, counte
         await stream.aclose()
 
 
-class _AdmissionStreamingResponse(StreamingResponse):
-    """Release the admission slot when the streaming response truly ends.
+class _InferenceResponse(Response):
+    """Own the slot and the disconnect listener from admission to the last byte."""
 
-    StreamingResponse returns only after the response body finishes, so both
-    a normal end and a client disconnect land here. The lease is idempotent, so
-    the stream and the route cannot double-release the same slot.
-    """
-
-    def __init__(self, *args, lease: AdmissionLease, **kwargs) -> None:
-        super().__init__(*args, **kwargs)
-        self._lease = lease
+    def __init__(
+        self,
+        admission: AdmissionController,
+        counter: dict[str, int],
+        dispatch: Callable[[bool], Awaitable[Response]],
+    ) -> None:
+        super().__init__()
+        self.admission = admission
+        self.counter = counter
+        self.dispatch = dispatch
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        # FastAPI has already parsed the body. One reader covers the queue,
+        # upstream I/O and a stalled stream, even before its first byte.
+        async def disconnected() -> None:
+            while (await receive())["type"] != "http.disconnect":
+                pass
+
+        watcher = asyncio.create_task(disconnected())
+
+        async def serve() -> None:
+            if watcher.done():
+                return
+            try:
+                lease = await self.admission.acquire()
+            except (ServerBusy, QueueTimeout):
+                self.counter["errors"] += 1
+                raise
+            try:
+                if watcher.done():
+                    return
+                response = await self.dispatch(lease.waited)
+                if isinstance(response, StreamingResponse):
+                    # Calling the full response would install a second receive
+                    # consumer on ASGI < 2.4. Close even if send is interrupted.
+                    async with contextlib.aclosing(response.body_iterator):
+                        await response.stream_response(send)
+                else:
+                    await response(scope, receive, send)
+            finally:
+                lease.release()
+
+        work = asyncio.create_task(serve())
         try:
-            await super().__call__(scope, receive, send)
+            await asyncio.wait((watcher, work), return_when=asyncio.FIRST_COMPLETED)
         finally:
-            self._lease.release()
+            watcher.cancel()
+            work.cancel()
+            await asyncio.gather(watcher, work, return_exceptions=True)
+        for task in (watcher, work):
+            if not task.cancelled():
+                task.result()
 
 
 def _check_cluster(settings: Settings, request: Request, body: dict | None = None) -> None:
@@ -523,37 +564,34 @@ def create_app(
         if req.model not in ("auto", "") and prefer is None:
             prefer = req.model
 
-        self_busy = await gpu_monitor.is_busy()
-        plan = finalize_plan(task, settings, registry, prefer=prefer, self_busy=self_busy)
-        targets = build_targets(plan)
-        if settings.routing.max_attempts > 0:
-            targets = targets[: max(1, settings.routing.max_attempts)]
-        if not targets:
-            raise NoBackendAvailable("no targets configured")
+        async def route():
+            self_busy = await gpu_monitor.is_busy()
+            plan = finalize_plan(task, settings, registry, prefer=prefer, self_busy=self_busy)
+            if not plan:
+                raise NoBackendAvailable("no targets configured")
+            limit = settings.routing.max_attempts
+            return build_targets(plan[:limit] if limit > 0 else plan)
 
-        log.info("task=%s plan=%s", task.value, [(t.node_key, t.model) for t in targets])
+        initial = await route()
 
-        try:
-            lease = await admission.acquire()
-        except (ServerBusy, QueueTimeout):
-            counter["errors"] += 1
-            raise
+        async def dispatch(waited: bool) -> Response:
+            # A peer can enter backoff while this request waits in the FIFO.
+            # Rebuild before applying max_attempts, preserving the original hint.
+            targets = await route() if waited else initial
+            log.info("task=%s plan=%s", task.value, [(t.node_key, t.model) for t in targets])
+            if req.stream:
+                return StreamingResponse(
+                    _sse_stream(None, targets, req, messages, registry, counter),
+                    media_type="text/event-stream",
+                )
+            try:
+                result, _target = await run_chat(targets, req, messages, registry)
+            except NoBackendAvailable as e:
+                counter["errors"] += 1
+                return _openai_error(e)
+            return JSONResponse(result)
 
-        if req.stream:
-            return _AdmissionStreamingResponse(
-                _sse_stream(request, targets, req, messages, registry, counter),
-                media_type="text/event-stream",
-                lease=lease,
-            )
-
-        try:
-            result, _target = await run_chat(targets, req, messages, registry)
-        except NoBackendAvailable as e:
-            counter["errors"] += 1
-            return _openai_error(e)
-        finally:
-            lease.release()
-        return JSONResponse(result)
+        return _InferenceResponse(admission, counter, dispatch)
 
     @app.post("/v1/completions")
     async def completions(request: Request, body: dict):
@@ -589,21 +627,18 @@ def create_app(
         }
         if req.max_tokens:
             payload["options"]["num_predict"] = req.max_tokens
-        try:
-            lease = await admission.acquire()
-        except (ServerBusy, QueueTimeout):
-            counter["errors"] += 1
-            raise
-        try:
-            async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, trust_env=False) as client:
-                r = await client.post(f"{self_cfg.ollama_base}/api/generate", json=payload)
-            if r.status_code != 200:
-                raise BackendError(f"ollama HTTP {r.status_code}: {r.text[:200]}")
-            return JSONResponse(r.json())
-        except httpx.HTTPError as e:
-            return _openai_error(BackendError(str(e), status_code=502))
-        finally:
-            lease.release()
+
+        async def dispatch(_waited: bool) -> Response:
+            try:
+                async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, trust_env=False) as client:
+                    r = await client.post(f"{self_cfg.ollama_base}/api/generate", json=payload)
+                if r.status_code != 200:
+                    raise BackendError(f"ollama HTTP {r.status_code}: {r.text[:200]}")
+                return JSONResponse(r.json())
+            except httpx.HTTPError as e:
+                return _openai_error(BackendError(str(e), status_code=502))
+
+        return _InferenceResponse(admission, counter, dispatch)
 
     @app.exception_handler(GatewayError)
     async def gateway_error_handler(request: Request, exc: GatewayError):

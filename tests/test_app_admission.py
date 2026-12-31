@@ -1,12 +1,14 @@
 """End-to-end admission behavior through the FastAPI app (in-process ASGI)."""
 
 import asyncio
+import json
 
 import httpx
 import pytest
 
 from aifabric.app import create_app
 from aifabric.config import GatewayConfig, Models, PeerConfig, RoutingConfig, Settings
+from aifabric.peers import PeerRegistry
 
 
 class FakeGpu:
@@ -52,6 +54,103 @@ async def wait_for_metrics(client, predicate, timeout=2.0):
             return state
         await asyncio.sleep(0.01)
     raise AssertionError(f"metrics condition not reached: {state}")
+
+
+async def asgi_call(app, incoming, *, stream):
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0", "spec_version": "2.4"},
+        "method": "POST",
+        "path": "/v1/chat/completions",
+        "headers": [(b"content-type", b"application/json")],
+        "query_string": b"",
+    }
+    body = json.dumps(payload(stream)).encode()
+
+    async def receive():
+        nonlocal body
+        if body:
+            chunk, body = body, None
+            return {"type": "http.request", "body": chunk}
+        await incoming.wait()
+        return {"type": "http.disconnect"}
+
+    async def send(message):
+        pass
+
+    await app(scope, receive, send)
+
+
+async def test_already_disconnected_client_does_not_start_work(monkeypatch):
+    app = make_app(max_inflight=1)
+    gone = asyncio.Event()
+    gone.set()
+    started = asyncio.Event()
+
+    async def fake_run_chat(targets, *args):
+        started.set()
+        return {}, targets[0]
+
+    monkeypatch.setattr("aifabric.app.run_chat", fake_run_chat)
+    await asgi_call(app, gone, stream=False)
+    assert not started.is_set()
+
+
+async def test_asgi_24_disconnect_without_first_byte_cancels_stream(monkeypatch):
+    app = make_app(max_inflight=1)
+    gone, started, closed = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+    async def fake_run_stream(targets, *args):
+        started.set()
+        try:
+            await asyncio.Event().wait()
+            yield {}, targets[0]
+        finally:
+            closed.set()
+
+    monkeypatch.setattr("aifabric.app.run_stream", fake_run_stream)
+    pending = asyncio.create_task(asgi_call(app, gone, stream=True))
+    await asyncio.wait_for(started.wait(), 1)
+    gone.set()
+    await asyncio.wait_for(pending, 1)
+    assert closed.is_set()
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        assert (await client.get("/v1/metrics")).json()["admission"]["inflight"] == 0
+
+
+@pytest.mark.parametrize("model", ["auto", "mini"])
+async def test_queued_chat_rechecks_peer_health_before_spending_only_attempt(monkeypatch, model):
+    settings = make_settings(max_inflight=1, max_waiters=1, max_attempts=1)
+    settings.peers.append(PeerConfig(name="fast", node_id="BBB", models=Models(simple="mini")))
+    registry = PeerRegistry(settings)
+    app = create_app(settings, registry=registry, gpu_monitor=FakeGpu(), maintenance=False)
+    hold = asyncio.Event()
+    selected = []
+
+    async def fake_run_chat(targets, *args):
+        assert len(targets) == 1
+        selected.append(targets[0].node_key)
+        await hold.wait()
+        return {"choices": []}, targets[0]
+
+    monkeypatch.setattr("aifabric.app.run_chat", fake_run_chat)
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+
+        async def post():
+            body = {**payload(), "task": "simple", "model": model}
+            return await client.post("/v1/chat/completions", json=body)
+
+        first = asyncio.create_task(post())
+        await wait_for_metrics(client, lambda m: m["inflight"] == 1)
+        second = asyncio.create_task(post())
+        await wait_for_metrics(client, lambda m: m["waiters"] == 1)
+        registry.mark_failed("BBB")
+        hold.set()
+        results = await asyncio.gather(first, second)
+        assert [r.status_code for r in results] == [200, 200]
+        assert selected == ["BBB", "self"]
 
 
 async def test_reject_when_inflight_and_waiters_are_full(monkeypatch):

@@ -198,6 +198,8 @@ def _resolve_prefer(prefer: str, registry: PeerRegistry) -> dict | None:
 
     # Interpret as an explicit model name: route to whichever node declares it.
     for _nid, s in registry._peers.items():
+        if not s.is_self and not s.is_available(registry.settings.discovery.peer_ttl_s):
+            continue
         for field_name in ("default", "general", "simple", "coding", "reasoning", "agent"):
             if p == getattr(s.config.models, field_name, ""):
                 return _plan_item(s, p)
