@@ -13,8 +13,8 @@ transport cannot exercise. The first file covers admission and streaming:
 The second file covers discovery: two gateways configured as each other's seed
 peer, each running the real announce loop against the other `/v1/announce`.
 
-The upstream is a small FastAPI app that speaks Ollama's NDJSON shape. It is
-deliberately deterministic: it is not a real Ollama process, GPU, or model.
+The default suite uses a deterministic FastAPI upstream speaking Ollama's
+NDJSON format. The [opt-in check](#local-ollama-check) uses real inference.
 
 ## Why not TestClient or ASGITransport
 
@@ -29,6 +29,8 @@ backend adapters, and only the upstream server is fake.
 
 | Test | What it proves |
 | --- | --- |
+| `test_disconnect_while_queued_never_reaches_backend` | Cancelling queued chat, SSE or text completions frees a queue entry while the first request is still active. A replacement gets that entry. Only the first request and its replacement reach the upstream. |
+| `test_disconnect_during_unary_request_closes_upstream` | A client aborts an in-progress chat or text completion. The gateway returns the slot, the upstream sees a closed connection, and a retry succeeds. |
 | `test_disconnect_before_first_chunk_releases_slot` | A client opens a stream whose upstream delays the first byte, then closes. The gateway releases the only slot, the upstream generator is closed, and a later request succeeds. |
 | `test_disconnect_after_first_chunk_releases_slot` | The client reads the first SSE line from a gated upstream, then closes. The slot and upstream stream are released without waiting for the upstream to finish. |
 | `test_saturated_gateway_rejects_immediately_and_recovers` | With one slot and no waiter capacity, a second client receives `503 server_busy` immediately. The upstream request count does not grow, and the slot is usable after the first stream ends. |
@@ -57,14 +59,8 @@ python -m pytest -q tests/test_socket_integration.py -k queue_timeout -vv
 python -m pytest -q
 ```
 
-Windows, Python 3.14.3, FastAPI 0.136.1, httpx 0.28.1, uvicorn 0.47.0,
-Starlette 1.0.0:
-
-```text
-$ python -m pytest -q tests/test_socket_integration.py tests/test_socket_gossip.py
-.......                                                                  [100%]
-7 passed, 2 warnings in 16.85s
-```
+On Windows 11, Python 3.14.3, FastAPI 0.136.1, httpx 0.28.1, uvicorn
+0.47.0 and Starlette 1.0.0, all 12 loopback tests passed.
 
 The two warnings are deprecations emitted by the installed `websockets`
 package when uvicorn imports its WebSocket protocol; these tests do not use
@@ -75,7 +71,39 @@ The tests use bounded polling (10 s for server startup, 5 s for logical
 conditions) instead of fixed sleeps where possible. They are still timing
 sensitive: a severely overloaded machine may need higher limits.
 
-## What is real, and what is simulated
+## Local Ollama check
+
+Use a dedicated loopback Ollama server with the public
+[SmolLM2 135M model](https://ollama.com/library/smollm2:135m)
+(Apache-2.0, manifest beginning `9077fe9d2ae1`). The explicit test file
+stays outside default collection. It never downloads a model or reads an
+API key. Run with the server's port, for example in PowerShell:
+
+```powershell
+$env:AIFABRIC_TEST_OLLAMA_PORT = '11434'
+python -m pytest -qs tests/live_ollama.py
+```
+
+With Ollama 0.40.6 on CPU, the direct `/api/chat` request hit its eight-token
+limit. Both gateway paths returned identical text and completion counts. The
+SSE path emitted nine JSON events followed by one `[DONE]`. Both finish
+reasons changed from `stop` before the fix to `length`. Closing a longer
+stream after the first event returned the only admission slot and a retry
+completed. This checks gateway recovery. It does not measure how soon a
+backend scheduler reclaims compute.
+
+## Disconnect and routing boundaries
+
+[ASGI disconnect](https://asgi.readthedocs.io/en/latest/specs/www.html#disconnect-receive-event)
+is observed by a single reader after body parsing. The inference task owns
+the lease and returns it on completion, error or cancellation. The stream
+iterator is closed even if transmission stops during a send. ASGI 2.4
+pre-first-byte cancellation and an already disconnected client are exercised
+in `test_app_admission.py`. A chat request that waited rebuilds its route
+before spending the attempt budget, including availability checks for a
+preferred model. An executing stream never changes providers after a chunk.
+
+## Default socket suite boundaries
 
 Real:
 
@@ -102,6 +130,5 @@ Simulated:
 - one machine and one OS per run; IPv6 and non-Windows network stacks are not
   covered by this evidence.
 
-These tests are evidence for the gateway's socket-level lifecycle, not for
-real Ollama, real GPU inference, real cloud provider behavior, or a production
-network.
+The optional local test adds one CPU model. GPU, cloud and production
+network behavior remain unmeasured.
