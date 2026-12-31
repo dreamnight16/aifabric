@@ -79,6 +79,24 @@ async def test_cancelled_waiter_returns_handed_slot():
     assert c.inflight == 0
 
 
+async def test_cancelled_handoff_reserves_slot_for_next_waiter():
+    c = AdmissionController(1, 2, 5.0)
+    lease = await c.acquire()
+    cancelled = asyncio.create_task(c.acquire())
+    successor = asyncio.create_task(c.acquire())
+    await asyncio.sleep(0)
+    assert c.waiters == 2
+    lease.release()
+    cancelled.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await cancelled
+    next_lease = await successor
+    assert next_lease.waited and c.inflight == 1
+    assert c.waiters == 0 and c.rejected_timeout == 0
+    next_lease.release()
+    assert c.inflight == 0
+
+
 @pytest.mark.parametrize(
     "kwargs",
     [

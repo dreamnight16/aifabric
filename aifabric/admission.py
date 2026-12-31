@@ -104,21 +104,24 @@ class AdmissionController:
         self._waiters.append(asyncio.get_running_loop().create_future())
         waiter = self._waiters[-1]
         try:
-            await asyncio.wait_for(waiter, timeout=self.queue_timeout_s)
-        except asyncio.TimeoutError:
+            # wait_for can swallow external cancellation during a simultaneous
+            # handoff on Python 3.10/3.11. Observe the future without owning it.
+            done, _ = await asyncio.wait((waiter,), timeout=self.queue_timeout_s)
+        except BaseException:
+            self._discard_waiter(waiter)
+            raise
+        if not done:
             self._discard_waiter(waiter)
             self.rejected_timeout += 1
             raise QueueTimeout(
                 f"timed out after {self.queue_timeout_s:g}s waiting for a concurrency slot"
-            ) from None
-        except BaseException:
-            self._discard_waiter(waiter)
-            raise
+            )
         return AdmissionLease(self, waited=True)
 
     def _discard_waiter(self, waiter: asyncio.Future[None]) -> None:
         try:
             self._waiters.remove(waiter)
+            waiter.cancel()
         except ValueError:
             # release() already handed this waiter a reserved slot. Give it
             # back rather than leaking the slot when the waiter timed out or
