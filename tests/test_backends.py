@@ -208,6 +208,29 @@ async def test_ollama_stream_yields_chunks_and_final():
     assert "node" not in chunks[0] and "backend" not in chunks[0]
 
 
+async def test_ollama_token_limit_is_reported_for_both_transports():
+    import json
+
+    final = {"done": True, "done_reason": "length", "message": {"content": "last"}}
+    _AsyncClient.post_resp = _Resp(json=final)
+    _AsyncClient.stream_resp = _Resp(lines=[json.dumps(final)])
+    target = Target(node_key="self", model="local", kind="ollama", base="http://x")
+    plain = await ollama_typed(target, req(), [])
+    chunks = [chunk async for chunk in ollama_stream(target, req(), [])]
+    assert plain["choices"][0]["finish_reason"] == "length"
+    assert chunks[0]["choices"][0]["delta"]["content"] == "last"
+    assert chunks[-1]["choices"][0]["finish_reason"] == "length"
+
+
+@pytest.mark.parametrize("bad_frame", ['{"error":"backend unavailable"}', "{", "null"])
+async def test_ollama_error_frame_cannot_commit_a_stream(bad_frame):
+    _AsyncClient.stream_resp = _Resp(lines=[bad_frame, '{"done":true}'])
+    target = Target(node_key="self", model="local", kind="ollama", base="http://x")
+    with pytest.raises(BackendError):
+        async for _ in ollama_stream(target, req(), []):
+            pytest.fail("emitted a chunk before detecting an invalid frame")
+
+
 async def test_ollama_stream_non200_raises():
     _AsyncClient.stream_resp = _Resp(status=502, text="bad gateway")
     t = Target(node_id="AAA", node_key="self", model="qwen3.5:9b", kind="ollama", base="http://x")

@@ -118,6 +118,10 @@ def _ollama_to_usage(resp: dict[str, Any]) -> dict[str, int]:
     return {"prompt_tokens": int(p), "completion_tokens": int(c), "total_tokens": int(p) + int(c)}
 
 
+def _ollama_finish(resp: dict[str, Any]) -> str:
+    return "length" if resp.get("done_reason") == "length" else "stop"
+
+
 # ------------------------------------------------------------ Ollama backend
 async def _ollama_chat(
     client: httpx.AsyncClient, target: Target, payload: dict[str, Any]
@@ -165,7 +169,7 @@ async def ollama_typed(target: Target, req: Any, messages: list[Any]) -> dict[st
     async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, trust_env=False) as client:
         resp = await _ollama_chat(client, target, payload)
     message = _translate_ollama_msg(resp.get("message", {}))
-    return _openai_response(target.model, message, _ollama_to_usage(resp))
+    return _openai_response(target.model, message, _ollama_to_usage(resp), _ollama_finish(resp))
 
 
 async def ollama_stream(
@@ -188,14 +192,19 @@ async def ollama_stream(
                         continue
                     try:
                         obj = json.loads(line)
-                    except json.JSONDecodeError:
-                        continue
+                    except json.JSONDecodeError as exc:
+                        raise BackendError("invalid Ollama stream frame") from exc
+                    if not isinstance(obj, dict) or obj.get("error"):
+                        raise BackendError("Ollama stream reported an error")
                     msg = obj.get("message") or {}
+                    if not isinstance(msg, dict):
+                        raise BackendError("invalid Ollama message")
                     usage = _ollama_to_usage(obj)
-                    if obj.get("done"):
-                        finish = "stop"
-                        terminated = True
-                        break
+                    terminated = obj.get("done") is True
+                    if terminated:
+                        finish = _ollama_finish(obj)
+                        if not msg.get("content") and not _thinking(msg):
+                            break
                     delta: dict[str, Any] = {
                         "role": "assistant",
                         "content": msg.get("content") or "",
@@ -211,6 +220,8 @@ async def ollama_stream(
                         "choices": [{"index": 0, "delta": delta, "finish_reason": None}],
                     }
                     yield chunk
+                    if terminated:
+                        break
                 if not terminated:
                     raise BackendError("Ollama stream ended before done:true")
                 final = {
